@@ -1,0 +1,47 @@
+# Local credentials and configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+.secrets/
+secrets/
+supabase/.temp/
+
+# Keep personal documents and derived data out of source control
+uploads/
+medical-records/
+prescriptions/
+reports/
+scans/
+ocr-output/
+private-data/
+backups/
+*.pdf
+*.heic
+*.heif
+*.jpg
+*.jpeg
+*.png
+*.tif
+*.tiff
+*.webp
+*.dcm
+*.sqlite*
+*.db
+*.dump
+
+# Dependencies, builds and local tools
+node_modules/
+.next/
+out/
+dist/
+coverage/
+.wrangler/
+.vercel/
+*.tsbuildinfo
+*.log
+.DS_Store
+Thumbs.db
