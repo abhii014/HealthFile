@@ -25,6 +25,7 @@ import {
   CalendarDays,
   Check,
   ArrowLeft,
+  MailCheck,
 } from 'lucide-react'
 import { Dialog, Logo, Select, StarButton, TypeIcon } from './ui'
 import { RecordDialog } from './Record'
@@ -74,7 +75,14 @@ function App() {
   const [toast, setToast] = useState('')
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
-  const [confirmation, setConfirmation] = useState(false)
+  const [confirmation, setConfirmation] = useState<'pending' | 'resent' | null>(null)
+  const [email, setEmail] = useState('')
+  const [cooldown, setCooldown] = useState(0)
+  useEffect(() => {
+    if (!cooldown) return
+    const timeout = window.setTimeout(() => setCooldown((n) => Math.max(0, n - 1)), 1000)
+    return () => window.clearTimeout(timeout)
+  }, [cooldown])
   const [name, setName] = useState('')
   const timer = useRef<number>(0)
   const user = lib?.user,
@@ -85,6 +93,8 @@ function App() {
     timer.current = window.setTimeout(() => setToast(''), 3200)
   }
   function open(value: Panel, doc?: Doc) {
+    setConfirmation(null)
+    setEmail('')
     setMenu('')
     setError('')
     setSelected(doc)
@@ -185,28 +195,48 @@ function App() {
     e.preventDefault()
     const data = Object.fromEntries(new FormData(e.currentTarget))
     void act(async () => {
-      setConfirmation(false)
+      setConfirmation(null)
       const result = await api(panel === 'signup' ? 'register' : 'login', 'POST', data)
       if (result.confirmation) {
         open('signin')
-        setConfirmation(true)
+        setEmail(String(data.email).trim())
+        setConfirmation('pending')
+        if (panel === 'signup') setCooldown(60)
         return
       }
       switchAccount(result)
     })
   }
+  function resend(button: HTMLButtonElement) {
+    const input = button.form?.elements.namedItem('email')
+    if (!(input instanceof HTMLInputElement) || !input.reportValidity()) return
+    const address = input.value.trim()
+    void act(async () => {
+      await api('resend', 'POST', { email: address })
+      setEmail(address)
+      setConfirmation('resent')
+      setCooldown(60)
+    })
+  }
   const authForm = (
-    <form className="pad authform" onSubmit={auth}>
-      {cloudMode && (
+    <form key={panel === 'signup' ? 'signup' : 'signin'} className="pad authform" onSubmit={auth}>
+      {cloudMode && !confirmation && (
         <p className="tip">
           Supabase cloud trial · Fictional records only. Files you save here are uploaded to the Mumbai
           project.
         </p>
       )}
       {confirmation && (
-        <p role="status" className="tip">
-          Check your email for a confirmation link, then come back here to sign in.
-        </p>
+        <section role="status" className="tip verify">
+          <strong>
+            <MailCheck size={18} />
+            Check your email
+          </strong>
+          {confirmation === 'resent' ? 'A new link was requested. ' : ''}
+          Open the newest confirmation email for <b>{email}</b> and select <b>Confirm your email</b>.
+          Check spam if needed.
+          <p>Then return here and sign in, even if the link opens an unavailable localhost page.</p>
+        </section>
       )}
       {panel === 'signup' && (
         <label>
@@ -220,6 +250,13 @@ function App() {
           name="email"
           autoComplete="email"
           type="email"
+          value={email}
+          onChange={(e) => {
+            setEmail(e.target.value)
+            setConfirmation(null)
+            setError('')
+          }}
+          readOnly={pending}
           required
           placeholder="tester@example.com"
         />
@@ -238,13 +275,15 @@ function App() {
           }
         />
       </label>
-      <p className="hint">
-        {cloudMode
-          ? panel === 'signup'
-            ? 'Use your project team email and choose a new HealthFile password. Other testers need a confirmed account from the project owner.'
-            : 'Use your HealthFile cloud account. Local demo logins are separate.'
-          : 'Local test accounts only. Use a fictional email and a unique test password. There is no password recovery.'}
-      </p>
+      {!confirmation && (
+        <p className="hint">
+          {cloudMode
+            ? panel === 'signup'
+              ? 'Use your project team email and choose a new HealthFile password. Other testers need a confirmed account from the project owner.'
+              : 'Use your HealthFile cloud account. Local demo logins are separate.'
+            : 'Local test accounts only. Use a fictional email and a unique test password. There is no password recovery.'}
+        </p>
+      )}
       {user && !user.email && (
         <p className="tip">Switching accounts discards your temporary demo records.</p>
       )}
@@ -254,12 +293,26 @@ function App() {
         </p>
       )}
       <button className="primary block" disabled={pending}>
-        {panel === 'signup' ? 'Create account' : 'Sign in'}
+        {pending ? 'Please wait…' : panel === 'signup' ? 'Create account' : 'Sign in'}
       </button>
+      {cloudMode && panel !== 'signup' && (
+        <button
+          type="button"
+          className={confirmation ? 'secondary block' : 'link block'}
+          disabled={pending || cooldown > 0}
+          onClick={(e) => resend(e.currentTarget)}
+        >
+          {cooldown ? 'Resend confirmation in ' + cooldown + 's' : 'Resend confirmation email'}
+        </button>
+      )}
       <button
         className="link block"
         type="button"
-        onClick={() => open(panel === 'signup' ? 'signin' : 'signup')}
+        disabled={pending}
+        onClick={() => {
+          open(panel === 'signup' ? 'signin' : 'signup')
+          setEmail(email)
+        }}
       >
         {panel === 'signup'
           ? 'Already registered? Sign in'

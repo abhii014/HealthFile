@@ -3,6 +3,23 @@ import { localDay, profile, type Doc, type Library } from './api'
 
 const table = 'healthfile_records'
 const bucket = 'healthfile-originals'
+function authFailure(error: { code?: string; message: string; status?: number }): never {
+  if (error.status === 429 || error.code === 'over_email_send_rate_limit')
+    throw Error(
+      'Supabase has paused new requests. Check your inbox and spam for the latest link. If it’s missing, try again in an hour.',
+    )
+  if (error.code === 'email_address_not_authorized')
+    throw Error(
+      'This trial can only send mail to the Supabase project team. Use your team email or ask the owner for a test account.',
+    )
+  if (error.code === 'invalid_credentials')
+    throw Error(
+      'Check your email and HealthFile cloud password. Local demo accounts and the Supabase dashboard use separate logins.',
+    )
+  if (error.code === 'user_already_exists')
+    throw Error('This email already has an account. Choose Sign in below.')
+  throw Error(error.message)
+}
 type Row = Omit<Doc, 'created' | 'date'> & {
   created_at: string
   document_date: string | null
@@ -118,13 +135,33 @@ export function connectCloud(config: { url: string; key: string }) {
       if (error) throw Error(error.message)
       return user ? library(user) : null
     }
+    if (path === 'resend') {
+      const result = await client.auth.resend({
+        type: 'signup',
+        email: data.email.trim(),
+        options: { emailRedirectTo: location.origin + '/' },
+      })
+      if (result.error) authFailure(result.error)
+      return { confirmation: true }
+    }
     if (path === 'login' || path === 'register') {
       const login = { email: data.email.trim(), password: data.password }
       const res =
         path === 'login'
           ? await client.auth.signInWithPassword(login)
-          : await client.auth.signUp({ ...login, options: { data: { display_name: data.name.trim() } } })
-      if (res.error) throw Error(res.error.message)
+          : await client.auth.signUp({
+              ...login,
+              options: {
+                emailRedirectTo: location.origin + '/',
+                data: { display_name: data.name.trim() },
+              },
+            })
+      if (
+        res.error?.code === 'email_not_confirmed' ||
+        res.error?.message.toLowerCase() === 'email not confirmed'
+      )
+        return { confirmation: true }
+      if (res.error) authFailure(res.error)
       if (!res.data.session || !res.data.user) return { confirmation: true }
       return library(res.data.user)
     }

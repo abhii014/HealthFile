@@ -13,6 +13,10 @@ HealthFile is a test website for organizing fictional prescriptions and reports.
 
 Cloud sign-in is independent of the local demo. Supabase stores the account display name in user metadata. The table `healthfile_records` and the private bucket `healthfile-originals` use owner-based row-level security. OCR runs locally. Saving uploads originals and confirmed details to the configured project. Deleting a record removes its files through the Storage API before the database row. If connectivity fails, retry the action. Database and Storage writes are separate operations and interrupted requests may need manual cleanup. To remove an entire cloud account, remove its records and remaining objects first, then use the project dashboard to remove the Auth user.
 
+### If sign-in says “Email not confirmed”
+
+Your cloud account is waiting for verification. Open the newest Supabase signup email in your inbox or spam folder and follow its confirmation link. If the email is missing, enter the original email address on the sign-in page and select **Resend confirmation email** once. No password is needed to request a new link. If you reach the email limit, wait for the cooldown before retrying. Return to the original tab to sign in with your HealthFile password. Do not share confirmation links or passwords.
+
 ### Connecting another checkout
 
 Copy `.env.example` to the ignored `.env.local` file, then set the project URL and **publishable** key from Supabase. The browser receives both. Never use an admin key. Run `pnpm run cloud` after building. The migration in `supabase/migrations` has already been applied to the HealthFile project. For a new dedicated project, apply it once before use. Only the public client configuration is needed at runtime.

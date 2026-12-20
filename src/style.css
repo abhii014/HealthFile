@@ -648,6 +648,21 @@ footer {
 .login h2 {
   margin-left: 28px;
 }
+.verify {
+  overflow-wrap: anywhere;
+  margin-top: 0;
+}
+.verify strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 15px;
+}
+.verify p {
+  color: inherit;
+  margin-top: 8px;
+}
 body:has(dialog[open]) {
   overflow: hidden;
 }

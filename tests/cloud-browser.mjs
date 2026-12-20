@@ -21,6 +21,8 @@ const errors = []
 const click = (name, scope = page) => scope.getByRole('button', { name, exact: true }).click()
 let row = null,
   original = false
+let confirmed = false,
+  resendCount = 0
 page.setDefaultTimeout(10000)
 page.on('pageerror', (e) => errors.push(e.message))
 await page.route(cloud.url + '/**', async (route) => {
@@ -29,6 +31,26 @@ await page.route(cloud.url + '/**', async (route) => {
     method = req.method()
   const send = (json) => route.fulfill({ json, headers: { 'access-control-allow-origin': url } })
   if (path === '/auth/v1/signup') return send(user)
+  if (path === '/auth/v1/resend') {
+    const body = req.postDataJSON()
+    if (body.email !== user.email || body.type !== 'signup' || body.password)
+      errors.push('Unexpected resend request')
+    resendCount++
+    if (resendCount === 1)
+      return route.fulfill({
+        status: 429,
+        headers: { 'access-control-allow-origin': url },
+        json: { error_code: 'over_email_send_rate_limit', msg: 'Rate limited' },
+      })
+    return send({})
+  }
+  if (path === '/auth/v1/token' && !confirmed) {
+    return route.fulfill({
+      status: 400,
+      headers: { 'access-control-allow-origin': url, 'x-supabase-api-version': '2024-01-01' },
+      json: { error_code: 'email_not_confirmed', msg: 'Email not confirmed' },
+    })
+  }
   if (path === '/auth/v1/token')
     return send({
       user,
@@ -104,6 +126,20 @@ try {
   await fill()
   await click('Create account')
   await page.getByText(/Check your email/).waitFor()
+  assert.equal(await page.getByLabel('Email', { exact: true }).inputValue(), user.email)
+  assert.equal(await page.getByLabel('Password', { exact: true }).inputValue(), '')
+  assert(await page.getByRole('button', { name: /Resend confirmation in/ }).isDisabled())
+  await page.reload()
+  await fill()
+  await click('Sign in')
+  await page.getByText(/Check your email/).waitFor()
+  await click('Resend confirmation email')
+  await page.getByText(/paused new requests/).waitFor()
+  await click('Resend confirmation email')
+  await page.getByText(/A new link was requested/).waitFor()
+  await page.screenshot({ path: 'test-results/confirmation.png' })
+  assert.equal(resendCount, 2)
+  confirmed = true
   await fill()
   await click('Sign in')
   await click('Scan document')
