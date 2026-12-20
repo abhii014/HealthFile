@@ -56,6 +56,34 @@ try {
   await page.setViewportSize({ width: 390, height: 844 })
   await shot('mobile')
   assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth))
+  await click('Family profiles')
+  await click('Add family member')
+  await field('Member name').fill('Mira')
+  await field('Relationship (optional)').fill('Child')
+  await click('Create profile')
+  await page.getByText('Your archive is ready').waitFor()
+  const memberSelect = page.getByRole('combobox', { name: 'Records for' })
+  const memberId = await memberSelect.inputValue()
+  assert(memberId)
+  await memberSelect.selectOption('')
+  await click('Actions for General consultation')
+  await click('Move record')
+  await page.getByRole('combobox', { name: 'Move to' }).selectOption(memberId)
+  await click('Move record', dialog)
+  await button('General consultation').waitFor({ state: 'hidden' })
+  await search('Garden')
+  await memberSelect.selectOption(memberId)
+  await button('General consultation').waitFor()
+  assert.equal(await field('Search records').inputValue(), '')
+  assert.equal(await page.locator('article').count(), 1)
+  await shot('family-archive')
+  await click('Actions for General consultation')
+  await click('Move record')
+  await page.getByRole('combobox', { name: 'Move to' }).selectOption('')
+  await click('Move record', dialog)
+  await page.getByText('Your archive is ready').waitFor()
+  await memberSelect.selectOption('')
+  await button('General consultation').waitFor()
   await click('Complete blood count')
   await page.locator('canvas').waitFor()
   await shot('mobile-detail')
@@ -71,7 +99,7 @@ try {
   await search('')
   await click('Grid view')
   await click('Filters')
-  await page.locator('select').first().selectOption('Lab report')
+  await dialog.getByRole('combobox', { name: 'Record type' }).selectOption('Lab report')
   await click('Apply filters')
   assert.equal(await page.locator('article').count(), 6)
   await click('My records')
@@ -122,13 +150,11 @@ try {
   await click('Create account', dialog)
   await page.getByText('Your archive is ready').waitFor()
   await click('Add record')
-  await page
-    .locator('input[multiple]')
-    .setInputFiles({
-      name: 'sample.pdf',
-      mimeType: 'application/pdf',
-      buffer: await (await import('node:fs/promises')).readFile(sample),
-    })
+  await page.locator('input[multiple]').setInputFiles({
+    name: 'sample.pdf',
+    mimeType: 'application/pdf',
+    buffer: await (await import('node:fs/promises')).readFile(sample),
+  })
   await click('Save now')
   await click('Review details')
   await click('Read text')

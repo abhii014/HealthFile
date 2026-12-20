@@ -37,6 +37,7 @@ const user = {
   user_metadata: { display_name: 'Demo Tester' },
 }
 const errors = []
+let member = null
 let scans = 0
 const scanner = createScanner(
   { url: cloud.url, anonKey: 'public-test', groqKey: 'test-only' },
@@ -167,6 +168,22 @@ await page.route(cloud.url + '/**', async (route) => {
   if (path === '/auth/v1/token') return send(session)
   if (path === '/auth/v1/user') return send(user)
   if (path === '/auth/v1/logout') return send({})
+  if (path === '/rest/v1/healthfile_members') {
+    if (method === 'POST') {
+      member = { id: '55555555-5555-4555-8555-555555555555', ...req.postDataJSON() }
+      return send(member)
+    }
+    if (method === 'PATCH') {
+      Object.assign(member, req.postDataJSON())
+      return send(member)
+    }
+    if (method === 'DELETE') {
+      const id = member.id
+      member = null
+      return send({ id })
+    }
+    return send(member ? [member] : [])
+  }
   if (path === '/rest/v1/healthfile_records') {
     if (method === 'POST') {
       row = {
@@ -293,6 +310,12 @@ try {
   await click('Delete permanently')
   await page.getByText('Your archive is ready').waitFor()
   assert(!original && !row)
+  await click('Family profiles')
+  await click('Add family member')
+  await page.getByLabel('Member name').fill('Mira')
+  await page.getByLabel('Relationship (optional)').fill('Sister')
+  await click('Create profile')
+  await page.getByRole('heading', { name: 'Family records' }).waitFor()
   await click('Scan document')
   const optIn = page.getByRole('checkbox', { name: /Auto-fill with Groq AI/ })
   assert.equal(await optIn.isChecked(), false)
@@ -324,7 +347,32 @@ try {
   assert.equal(row.doctor, 'Dr. Maya Rao')
   assert.equal(row.clinic, 'User correction')
   assert.equal(row.document_date, '2026-05-14')
+  assert.equal(row.member_id, member.id)
   assert(!JSON.stringify(row).includes('5678'))
+  await page.reload()
+  await page.getByText('Your archive is ready').waitFor()
+  await page.getByRole('combobox', { name: 'Records for' }).selectOption(member.id)
+  await page.locator('article').waitFor()
+  await click('Family profiles')
+  await page.screenshot({ path: 'test-results/family-mobile.png' })
+  await click('Edit profile for Mira')
+  assert.equal(await page.getByRole('button', { name: 'Remove profile' }).count(), 0)
+  await page.getByLabel('Member name').fill('Mira K')
+  await click('Save changes')
+  await page.getByRole('button', { name: /Actions for/ }).click()
+  await click('Move record')
+  await page.getByRole('combobox', { name: 'Move to' }).selectOption('')
+  await click('Move record', page.getByRole('dialog'))
+  await page.getByText('Your archive is ready').waitFor()
+  assert.equal(row.member_id, null)
+  assert.equal(member.name, 'Mira K')
+  await click('Family profiles')
+  await click('Edit profile for Mira K')
+  await click('Remove profile')
+  await click('Remove')
+  await page.getByRole('heading', { name: 'My records', exact: true }).waitFor()
+  assert.equal(member, null)
+  await page.locator('article').waitFor()
   await click('Profile menu')
   await click('Sign out')
   await click('Sign out', page.getByRole('dialog'))

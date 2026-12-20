@@ -220,7 +220,93 @@ nav button.active:after {
   font-weight: 680;
 }
 .home {
-  padding: 32px 0;
+  padding: 20px 0 32px;
+}
+.family-bar,
+.person-select,
+.person-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.family-bar {
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+.family-bar button {
+  flex: none;
+  min-height: 42px;
+}
+.person-select {
+  position: relative;
+  padding-left: 13px;
+  color: #48618a;
+  border-radius: 12px;
+  background: white;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+  min-width: 0;
+}
+.person-select svg {
+  flex: none;
+  color: var(--blue);
+}
+.person-select select {
+  border: none;
+  font-weight: 600;
+  width: auto;
+  max-width: 100%;
+  flex: 1;
+  text-overflow: ellipsis;
+  padding: 0 34px 0 0;
+  color: var(--ink);
+  cursor: pointer;
+}
+.person-select svg:last-child {
+  position: absolute;
+  right: 12px;
+  pointer-events: none;
+}
+.family-panel,
+.filing-for {
+  overflow-wrap: anywhere;
+}
+.family-panel .actions,
+.family-panel .person-select {
+  margin-top: 18px;
+}
+.family-list {
+  margin: 12px 0 18px;
+}
+.family-list .row {
+  border-bottom: 1px solid var(--line);
+}
+.person-row {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  padding: 13px 0;
+}
+.person-row[aria-pressed='true'] {
+  color: var(--blue);
+}
+.filing-for {
+  font-size: 13px;
+  padding: 9px 24px;
+  color: #25489d;
+  background: var(--pale);
+}
+@media (max-width: 620px) {
+  .family-bar .person-select span {
+    display: none;
+  }
+  .family-bar .person-select {
+    flex: 1;
+  }
+  .family-bar button {
+    font-size: 13px;
+    gap: 5px;
+  }
 }
 .hero {
   background: linear-gradient(107deg, #edf3ff 2%, #e4edff 51%, #d6e5ff);

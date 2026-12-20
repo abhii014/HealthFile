@@ -23,9 +23,11 @@ import { api, blank, format, kinds, titleOf, type Doc, type Details, errorText, 
 import { Dialog, Select, StarButton, TypeIcon } from './ui'
 import { readPages, readWithGroq, scan, type Doctor, type Page, type Source } from './files'
 import { printedDate } from './extract.mjs'
+import type { Member } from './api'
 
 type Props = {
   doc?: Doc
+  member?: Member
   mode: 'view' | 'edit' | 'add' | 'scan'
   close: () => void
   change: (d: Doc) => void
@@ -76,7 +78,7 @@ function Preview({ page, zoom }: { page: Page; zoom: number }) {
   )
 }
 
-export function RecordDialog({ doc, mode, close, change, remove, notice }: Props) {
+export function RecordDialog({ doc, member, mode, close, change, remove, notice }: Props) {
   const [saved, setSaved] = useState(doc)
   const [d, setD] = useState<Details>(doc || blank)
   const [editing, setEditing] = useState(mode === 'edit')
@@ -326,6 +328,7 @@ export function RecordDialog({ doc, mode, close, change, remove, notice }: Props
       let row = saved
       if (!row) {
         const form = new FormData()
+        if (member) form.append('member_id', member.id)
         files.forEach((f) => {
           form.append('file', f.blob)
           form.append('angle', String(f.angle))
@@ -335,7 +338,9 @@ export function RecordDialog({ doc, mode, close, change, remove, notice }: Props
         setSaved(row)
       }
       if (details) {
-        row = (await api(url, 'PATCH', { ...d, review: false })) as Doc
+        // Only a deliberate move can change the family profile of an existing record.
+        const fields = Object.fromEntries(Object.keys(blank).map((k) => [k, d[k as keyof Details]]))
+        row = (await api(url, 'PATCH', { ...fields, review: false })) as Doc
         change(row)
         setD(row)
         setSaved(row)
@@ -412,6 +417,9 @@ export function RecordDialog({ doc, mode, close, change, remove, notice }: Props
         confirm ? setConfirm('') : changed || (!saved && files.length) ? setConfirm('discard') : close()
       }
     >
+      <div className="filing-for">
+        Record for <b>{member ? member.name : 'Me'}</b>
+      </div>
       <input
         type="file"
         hidden

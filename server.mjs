@@ -65,6 +65,7 @@ function detect(buf) {
 }
 const parseRecord = (row) => ({
   id: row.id,
+  member_id: row.member_id,
   added: row.added,
   created: row.created,
   files: JSON.parse(row.files),
@@ -83,6 +84,13 @@ export function app(database, cloud = null) {
   )
   const run = (sql, ...args) => db.prepare(sql).run(...args)
   const get = (sql, ...args) => db.prepare(sql).get(...args)
+  db.exec(`CREATE TABLE IF NOT EXISTS members(
+    id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users ON DELETE CASCADE,
+    name TEXT NOT NULL COLLATE NOCASE, relationship TEXT NOT NULL, UNIQUE(owner,name)
+  )`)
+  if (!get("SELECT 1 FROM pragma_table_info('records') WHERE name='member_id'"))
+    db.exec('ALTER TABLE records ADD COLUMN member_id TEXT REFERENCES members(id)')
+  db.exec('CREATE INDEX IF NOT EXISTS records_member ON records(owner,member_id)')
   function clearExpired() {
     run('DELETE FROM sessions WHERE expires<=?', Date.now())
     run(
@@ -100,15 +108,16 @@ export function app(database, cloud = null) {
       throw e
     }
   }
-  function insert(id, owner, added, d, files) {
+  function insert(id, owner, added, d, files, memberId = null) {
     run(
-      'INSERT INTO records VALUES(?,?,?,?,?,?)',
+      'INSERT INTO records(id,owner,added,created,details,files,member_id) VALUES(?,?,?,?,?,?,?)',
       id,
       owner,
       added,
       Date.now(),
       JSON.stringify(d),
       JSON.stringify(files.map(({ mime, angle }) => ({ mime, angle }))),
+      memberId,
     )
     files.forEach((file, i) => run('INSERT INTO originals VALUES(?,?,?)', id, i, file.bytes))
   }
@@ -170,6 +179,9 @@ export function app(database, cloud = null) {
       function state(u) {
         return {
           user: u,
+          members: db
+            .prepare('SELECT id,name,relationship FROM members WHERE owner=? ORDER BY name')
+            .all(u.id),
           records: db
             .prepare('SELECT * FROM records WHERE owner=? ORDER BY created DESC')
             .all(u.id)
@@ -229,6 +241,15 @@ export function app(database, cloud = null) {
       if (!user || user.id !== req.headers['x-profile'])
         fail('Your profile changed. Please sign in again.', 401)
       const uid = user.id
+      function memberId(value) {
+        if (value === null || value === '') return null
+        if (
+          typeof value !== 'string' ||
+          !get('SELECT 1 FROM members WHERE owner=? AND id=?', uid, value)
+        )
+          fail('Family profile unavailable. Refresh your library.', 404)
+        return value
+      }
       if (
         (path === '/api/logout' && method === 'POST') ||
         (path === '/api/account' && method === 'DELETE')
@@ -243,6 +264,41 @@ export function app(database, cloud = null) {
         if (!name) fail('Enter a display name.')
         run('UPDATE users SET name=? WHERE id=?', name, uid)
         return send({ ...user, name })
+      }
+      const member = path.match(/^\/api\/members(?:\/([a-f0-9-]{36}))?$/)
+      if (member) {
+        if (method === 'DELETE' && member[1]) {
+          const id = memberId(member[1])
+          if (get('SELECT 1 FROM records WHERE owner=? AND member_id=?', uid, id))
+            fail('Move all records out of this profile first.', 409)
+          run('DELETE FROM members WHERE owner=? AND id=?', uid, id)
+          return send({ id })
+        }
+        if (method !== (member[1] ? 'PATCH' : 'POST')) fail('Unsupported profile action.', 405)
+        const data = await json(req)
+        const id = member[1] ? memberId(member[1]) : randomUUID()
+        const name = text(data.name, 50)
+        const relationship = text(data.relationship, 40)
+        if (!name) fail('Enter a name.')
+        if (get('SELECT 1 FROM members WHERE owner=? AND name=? AND id<>?', uid, name, id))
+          fail('Use a different name for each family profile.', 409)
+        if (member[1])
+          run(
+            'UPDATE members SET name=?, relationship=? WHERE owner=? AND id=?',
+            name,
+            relationship,
+            uid,
+            id,
+          )
+        else
+          run(
+            'INSERT INTO members(id,owner,name,relationship) VALUES (?,?,?,?)',
+            id,
+            uid,
+            name,
+            relationship,
+          )
+        return send({ id, name, relationship })
       }
       const match = path.match(/^\/api\/records\/([a-f0-9-]{36})(?:\/(\d+))?$/)
       if (!match) fail('Not found', 404)
@@ -267,7 +323,7 @@ export function app(database, cloud = null) {
         if (files.some((f) => f.mime === 'application/pdf') && files.length > 1)
           fail('Upload one PDF at a time.')
         if (!get('SELECT id FROM records WHERE id=? AND owner=?', id, uid)) {
-          transaction(() => insert(id, uid, today, clean({}), files))
+          transaction(() => insert(id, uid, today, clean({}), files, memberId(data.get('member_id'))))
         }
         return send(record(id, uid))
       }
@@ -279,7 +335,16 @@ export function app(database, cloud = null) {
         return res.end(original.content)
       }
       if (method === 'PATCH') {
-        const d = clean({ ...doc, ...(await json(req)) })
+        const patch = await json(req)
+        const d = clean({ ...doc, ...patch })
+        if ('member_id' in patch) {
+          run(
+            'UPDATE records SET member_id=? WHERE id=? AND owner=?',
+            memberId(patch.member_id),
+            id,
+            uid,
+          )
+        }
         run('UPDATE records SET details=? WHERE id=? AND owner=?', JSON.stringify(d), id, uid)
         return send(record(id, uid))
       }

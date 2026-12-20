@@ -16,6 +16,16 @@ The deployment is managed through [the HealthFile Vercel project](https://vercel
 - To enable direct signup for this test project, open [Supabase sign-in settings](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/providers), allow new signups, disable **Confirm email** and save. Run `pnpm run check:cloud` and check for `Email confirmation required: false`. Both hosted and local cloud builds use this setting.
 - Direct signup lets anyone with the link register an unused address without proving ownership. Use only sample records. Before any real use, verify email ownership, review accounts created during the trial and configure [allowed redirect URLs](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/url-configuration).
 
+## Family profiles
+
+Select **Family profiles → Add family member**, enter a fictional name and optional relationship, then choose **Create profile**. This opens an empty archive for that person. Switch between people using the selector above the records. New sessions and page reloads start at **Me**. Search, filters, stars and the review queue apply to the selected profile.
+
+Check **Record for** before saving a scan or upload. To correct a filing mistake, use the record's **⋯ → Move record** menu. A move changes only the profile assignment. The original files, dates, stars and other details stay with the record. Edit a member using the pencil in **Family profiles**. Only empty profiles can be removed.
+
+One login controls all profiles. Anyone who can use it can see and manage every member's files. No family member receives an invitation, password or separate access. Use only fictional data in this trial.
+
+Existing records stay under **Me**. Cloud deployments require the family profiles migration before the frontend update. The local SQLite server adds the new table and optional record column on startup.
+
 ## Test Groq scanning
 
 Use a fictional document. Sign in to the hosted trial, select **Scan document**, check **Auto-fill with Groq AI** and select **Try a sample scan**. Verify Garden Family Clinic, the address and date, choose the doctor, then select **Save details**. You can also opt in before choosing a PDF or photos. Only page one is sent automatically and this choice resets for every new document.
@@ -43,7 +53,7 @@ The [built-in Supabase sender](https://supabase.com/docs/guides/auth/rate-limits
 
 ### Connecting another checkout
 
-Copy `.env.example` to the ignored `.env.local` file, then set the project URL and **publishable** key from Supabase. The browser receives both. Never use an admin key. Run `pnpm run cloud` after building. The migration in `supabase/migrations` has already been applied to the HealthFile project. For a new dedicated project, apply it once before use. Only the public client configuration is needed at runtime.
+Copy `.env.example` to the ignored `.env.local` file, then set the project URL and **publishable** key from Supabase. The browser receives both. Never use an admin key. Run `pnpm run cloud` after building. The migrations in `supabase/migrations` have been applied to HealthFile. For a new dedicated project, apply them in timestamp order before use.
 
 - `pnpm run check:cloud` verifies the configured Auth endpoint and signed-out database restrictions without signing in or writing records.
 - `pnpm run test:cloud` exercises the client and UI against simulated Supabase responses. It sends no email and creates no live users.

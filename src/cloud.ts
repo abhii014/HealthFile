@@ -1,7 +1,9 @@
 import { createClient, type User } from '@supabase/supabase-js'
-import { localDay, profile, type Doc, type Library } from './api'
+import { localDay, profile, type Doc, type Library, type Member } from './api'
 
 const table = 'healthfile_records'
+const membersTable = 'healthfile_members'
+const memberFields = 'id,name,relationship'
 const bucket = 'healthfile-originals'
 function authFailure(error: { code?: string; message: string; status?: number }): never {
   if (error.code === 'over_email_send_rate_limit' || /email rate limit exceeded/i.test(error.message))
@@ -70,9 +72,24 @@ export function connectCloud(config: { url: string; key: string }) {
       records.push(...rows.map(toDoc))
       if (rows.length < size) break
     }
-    return { user: toPerson(user), records }
+    const members: Member[] = []
+    for (let start = 0; ; start += size) {
+      const rows = checked(
+        await client
+          .from(membersTable)
+          .select(memberFields)
+          .eq('owner_id', user.id)
+          .order('name')
+          .order('id')
+          .range(start, start + size - 1),
+      )
+      members.push(...rows)
+      if (rows.length < size) break
+    }
+    return { user: toPerson(user), members, records }
   }
   async function upload(uid: string, id: string, form: FormData) {
+    const member_id = form.get('member_id') || null
     const source = form.getAll('file')
     const angles = form.getAll('angle')
     if (
@@ -109,7 +126,11 @@ export function connectCloud(config: { url: string; key: string }) {
       }
       return toDoc(
         checked(
-          await client.from(table).insert({ id, added: localDay(), files: layout }).select().single(),
+          await client
+            .from(table)
+            .insert({ id, member_id, added: localDay(), files: layout })
+            .select()
+            .single(),
         ),
       )
     } catch (e) {
@@ -173,6 +194,25 @@ export function connectCloud(config: { url: string; key: string }) {
     }
     const uid = (await client.auth.getSession()).data.session?.user.id
     if (!uid || uid !== profile) return sessionChanged()
+    const member = path.match(/^members(?:\/([a-f0-9-]{36}))?$/)
+    if (member) {
+      const id = member[1]
+      const fields = { name: data?.name?.trim(), relationship: data?.relationship?.trim() || '' }
+      if (method !== 'DELETE' && !fields.name) throw Error('Enter a name.')
+      const query = client.from(membersTable)
+      const result =
+        !id && method === 'POST'
+          ? await query.insert(fields).select(memberFields).single()
+          : id && method === 'PATCH'
+            ? await query.update(fields).eq('owner_id', uid).eq('id', id).select(memberFields).single()
+            : id && method === 'DELETE'
+              ? await query.delete().eq('owner_id', uid).eq('id', id).select('id').single()
+              : null
+      if (!result) throw Error('Unsupported family profile action.')
+      if (result.error?.code === '23505') throw Error('Use a different name for each family profile.')
+      if (result.error?.code === '23503') throw Error('Move all records out of this profile first.')
+      return checked(result)
+    }
     if (path === 'scan-document' && method === 'POST') {
       const { image, signal } = body as { image: Blob; signal: AbortSignal }
       const result = await client.functions.invoke('scan-document', {
@@ -206,6 +246,7 @@ export function connectCloud(config: { url: string; key: string }) {
         if (k in data) update[k] = typeof data[k] === 'string' ? data[k].trim() : data[k]
       }
       if ('date' in data) update.document_date = data.date || null
+      if ('member_id' in data) update.member_id = data.member_id || null
       return toDoc(
         checked(
           await client.from(table).update(update).eq('owner_id', uid).eq('id', id).select().single(),

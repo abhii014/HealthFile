@@ -16,6 +16,8 @@ import {
   LogOut,
   UserRound,
   UserPlus,
+  UsersRound,
+  FolderInput,
   Trash2,
   Pencil,
   X,
@@ -29,6 +31,7 @@ import {
 } from 'lucide-react'
 import { Dialog, Logo, Select, StarButton, TypeIcon } from './ui'
 import { RecordDialog } from './Record'
+import { ProfileSelect, FamilyDialog, MoveDialog } from './Family'
 import {
   api,
   setProfile,
@@ -48,6 +51,8 @@ const sorts = ['Date added', 'Document date', 'Title A–Z']
 const clearFilters = { kind: '', from: '', to: '', by: 'Document date' }
 type Panel =
   | 'account'
+  | 'family'
+  | 'move'
   | 'filters'
   | 'add'
   | 'scan'
@@ -61,6 +66,7 @@ type Panel =
   | ''
 function App() {
   const [lib, setLib] = useState<Library | null>(null)
+  const [active, setActive] = useState('')
   const [loaded, setLoaded] = useState(false)
   const [tab, setTab] = useState(0)
   const [search, setSearch] = useState('')
@@ -85,8 +91,9 @@ function App() {
   }, [cooldown])
   const [name, setName] = useState('')
   const timer = useRef<number>(0)
-  const user = lib?.user,
-    rows = lib?.records || []
+  const user = lib?.user
+  const member = lib?.members.find((m) => m.id === active)
+  const rows = lib?.records.filter((r) => (r.member_id || '') === active) || []
   function notify(s: string) {
     setToast(s)
     clearTimeout(timer.current)
@@ -108,6 +115,7 @@ function App() {
     setSort(sorts[0])
   }
   function enter(data: Library | null) {
+    setActive('')
     setProfile(data?.user.id || '')
     setLib(data)
     setLoaded(true)
@@ -115,6 +123,11 @@ function App() {
     open('')
     reset()
     if (data) localStorage.setItem('hf.seen', '1')
+  }
+  function switchMember(id: string) {
+    setActive(id)
+    open('')
+    reset()
   }
   useEffect(() => {
     initialize()
@@ -336,7 +349,7 @@ function App() {
         <p>Opening records…</p>
       </div>
     )
-  if (!user)
+  if (!user || !lib)
     return (
       <main className="center">
         <div className="login">
@@ -427,7 +440,7 @@ function App() {
                   }}
                 >
                   <Icon />
-                  {s}
+                  {member && i === 0 ? 'Records' : s}
                   {i === 2 && reviewCount > 0 && <span className="badge">{reviewCount}</span>}
                 </button>
               )
@@ -451,6 +464,10 @@ function App() {
             </button>
             {menu === 'profile' && (
               <div className="menu">
+                <button onClick={() => open('family')}>
+                  <UsersRound />
+                  Family profiles
+                </button>
                 <button
                   onClick={() => {
                     setName(user.name)
@@ -480,14 +497,22 @@ function App() {
         </div>
       </header>
       <main className="shell home">
+        <div className="family-bar">
+          <ProfileSelect library={lib} value={active} onSelect={switchMember} disabled={pending} />
+          <button className="link" onClick={() => open('family')} disabled={pending}>
+            <UserPlus /> Family profiles
+          </button>
+        </div>
         <section className="hero">
           <img className="art" src="/archive.svg" alt="" />
           <div className="intro">
-            <h1>{tabs[tab]}</h1>
+            <h1>{!tab && member ? 'Family records' : tabs[tab]}</h1>
             <p>
               {
                 [
-                  'Your prescriptions, reports, and scans in one place.',
+                  member
+                    ? 'Prescriptions, reports, and scans for this profile.'
+                    : 'Your prescriptions, reports, and scans in one place.',
                   'Quick access to the records you use most.',
                   'Review saved documents and add missing details.',
                 ][tab]
@@ -651,6 +676,12 @@ function App() {
                           <Pencil />
                           Edit details
                         </button>
+                        {lib.members.length > 0 && (
+                          <button onClick={() => open('move', d)}>
+                            <FolderInput />
+                            Move record
+                          </button>
+                        )}
                         <button className="red" onClick={() => open('delete', d)}>
                           <Trash2 />
                           Delete
@@ -704,11 +735,48 @@ function App() {
         </footer>
       </main>
       {toastEl}
+      {panel === 'family' && (
+        <FamilyDialog
+          library={lib}
+          active={active}
+          close={() => open('')}
+          select={switchMember}
+          change={(person, action) => {
+            const members = lib.members.filter((m) => m.id !== person.id)
+            if (action !== 'remove') members.push(person)
+            members.sort((a, b) => a.name.localeCompare(b.name))
+            setLib((old) => (old && old.user.id === user.id ? { ...old, members } : old))
+            if (action === 'add') switchMember(person.id)
+            else if (action === 'remove' && active === person.id) switchMember('')
+            else open('')
+            notify(
+              action === 'add'
+                ? 'Family profile created'
+                : action === 'remove'
+                  ? 'Empty profile removed'
+                  : 'Profile updated',
+            )
+          }}
+        />
+      )}
+      {panel === 'move' && selected && (
+        <MoveDialog
+          library={lib}
+          doc={selected}
+          close={() => open('')}
+          moved={(record) => {
+            update(record)
+            open('')
+            notify('Moved to ' + (lib.members.find((m) => m.id === record.member_id)?.name || 'Me'))
+          }}
+        />
+      )}
       {['add', 'scan', 'view', 'edit'].includes(panel) && (
         <RecordDialog
           key={selected?.id || 'new'}
           mode={panel as 'add' | 'scan' | 'view' | 'edit'}
           doc={selected}
+          member={member}
           change={update}
           remove={remove}
           close={() => open('')}
@@ -810,7 +878,7 @@ function App() {
               onClick={() =>
                 act(async () => {
                   const next = await api('account', 'PATCH', { name })
-                  setLib({ user: next, records: rows })
+                  setLib((old) => (old ? { ...old, user: next } : old))
                   open('')
                   notify('Profile saved')
                 })

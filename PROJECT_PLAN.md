@@ -96,4 +96,4 @@ Keep medication names, doses, lab values, clinical interpretations and treatment
 - When you leave a clinic, what would make it easy to save the paper right away?
 - At the next visit, do you usually show a single document, bring several related reports, or send a copy in advance?
 
-Use the answers to prioritize later ideas such as grouping records by visit, a shortcut for repeat clinics, or a temporary collection of selected records to show at the next appointment. Defer shared family profiles and public sharing links until permissions and revocation are designed.
+Family profiles let one account owner organize fictional records for several people. Each record belongs to the owner's personal archive or to one member under that account. Members have separate lists and searches. The account owner can move a record between profiles without copying its files. Defer sharing between logins and public links until permissions and revocation are designed.

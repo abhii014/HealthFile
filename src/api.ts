@@ -1,4 +1,5 @@
 export type Person = { name: string; email: string | null; id: string }
+export type Member = { id: string; name: string; relationship: string }
 export type Details = {
   title: string
   kind: string
@@ -12,11 +13,12 @@ export type Details = {
 }
 export type Doc = Details & {
   id: string
+  member_id: string | null
   added: string
   created: number
   files: { mime: string; angle: number }[]
 }
-export type Library = { user: Person; records: Doc[] }
+export type Library = { user: Person; members: Member[]; records: Doc[] }
 export const blank: Details = {
   title: '',
   kind: '',

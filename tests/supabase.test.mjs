@@ -51,12 +51,45 @@ test('Apply the trial migration and verify ownership of documents and storage pa
   await pg.query("insert into storage.objects values ('healthfile-originals',$1)", [a + '/' + id + '/0'])
   await pg.exec("update public.healthfile_records set title='Sample'")
   assert.equal((await one('select title from public.healthfile_records')).title, 'Sample')
+  // Migrate an existing library, then test using the same restricted roles as the app.
+  await pg.exec('reset role')
+  await pg.exec(
+    await readFile(
+      new URL('../supabase/migrations/20261220164920_family_profiles.sql', import.meta.url),
+      'utf8',
+    ),
+  )
+  await pg.exec('set role anon')
+  await assert.rejects(pg.query('select * from public.healthfile_members'), /permission denied/)
+  await pg.exec('set role authenticated')
+  assert.equal((await one('select member_id from public.healthfile_records')).member_id, null)
+  const member = await one(
+    "insert into public.healthfile_members(name,relationship) values ('Mira','Child') returning id",
+  )
+  await assert.rejects(pg.query("insert into public.healthfile_members(name) values ('mira')"), /unique/)
+  await pg.query('update public.healthfile_records set member_id=$1', [member.id])
+  await assert.rejects(pg.query('delete from public.healthfile_members'), /foreign key/)
+  await pg.exec("update public.healthfile_members set name='Mira K'")
+  assert.equal((await one('select name from public.healthfile_members')).name, 'Mira K')
   await pg.exec("set test.uid='" + b + "'")
+  assert.equal((await one('select count(*) as n from public.healthfile_members')).n, 0)
+  assert.equal((await pg.query('delete from public.healthfile_members')).affectedRows, 0)
+  await assert.rejects(
+    pg.query('insert into public.healthfile_records(id,member_id,files) values ($1,$2,$3)', [
+      id,
+      member.id,
+      JSON.stringify([{ angle: 0, mime: 'application/pdf' }]),
+    ]),
+    /foreign key/,
+  )
+  await pg.exec("insert into public.healthfile_members(name) values ('Mira K')")
   assert.equal((await one('select count(*) as n from public.healthfile_records')).n, 0)
   assert.equal((await one('select count(*) as n from storage.objects')).n, 0)
   assert.equal((await pg.query('delete from public.healthfile_records')).affectedRows, 0)
   assert.equal((await pg.query('delete from storage.objects')).affectedRows, 0)
   await pg.exec("set test.uid='" + a + "'")
+  await pg.exec('update public.healthfile_records set member_id=null')
+  assert.equal((await pg.query('delete from public.healthfile_members')).affectedRows, 1)
   assert.equal((await pg.query('delete from storage.objects')).affectedRows, 1)
   assert.equal((await pg.query('delete from public.healthfile_records')).affectedRows, 1)
 })
