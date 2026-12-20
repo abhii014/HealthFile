@@ -11,13 +11,11 @@ const site = 'https://gethealthfile.vercel.app/'
 function authFailure(error: { code?: string; message: string; status?: number }): never {
   if (error.code === 'over_email_send_rate_limit' || /email rate limit exceeded/i.test(error.message))
     throw Error(
-      'No new email was sent. This trial shares a limit of two emails per hour across all addresses. Check the original inbox and spam for the newest confirmation link. You can still sign in after confirming. If needed, wait an hour before requesting another email.',
+      'No new email was sent. The email limit was reached. Check your inbox and spam for the newest confirmation link or try again later.',
     )
   if (error.status === 429) throw Error('Too many requests. Please wait before trying again.')
   if (error.code === 'email_address_not_authorized')
-    throw Error(
-      'This trial can only send mail to the Supabase project team. Use your team email or ask the owner for a test account.',
-    )
+    throw Error('Email delivery is unavailable for this address. Contact the HealthFile owner for help.')
   if (error.code === 'invalid_credentials')
     throw Error(
       'Check your email and HealthFile cloud password. Local demo accounts and the Supabase dashboard use separate logins.',
@@ -200,11 +198,11 @@ export function connectCloud(config: { url: string; key: string }) {
           throw Error(
             'Too many email requests. Check your inbox and spam for the newest link, or try again later.',
           )
-        if (error.code === 'email_address_not_authorized')
-          throw Error(
-            'This trial can only send reset emails to project team addresses. Contact the HealthFile owner to enable delivery.',
-          )
         if (error.status === 404 || error.code === 'user_not_found') return
+        if (error.code === 'email_address_not_authorized' || (error.status && error.status >= 500))
+          throw Error(
+            'HealthFile could not send the reset email. Please contact the HealthFile owner to check email delivery. Your password is unchanged.',
+          )
         throw Error('Could not request a reset email. Please try again later.')
       }
       return

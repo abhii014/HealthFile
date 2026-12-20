@@ -157,6 +157,12 @@ await page.route(cloud.url + '/**', async (route) => {
         headers: { 'access-control-allow-origin': url, 'x-supabase-api-version': '2024-01-01' },
         json: { error_code: 'over_email_send_rate_limit', msg: 'Rate limited' },
       })
+    if (resetRequests === 3)
+      return route.fulfill({
+        status: 500,
+        headers: { 'access-control-allow-origin': url, 'x-supabase-api-version': '2024-01-01' },
+        json: { error_code: 'unexpected_failure', msg: 'Error sending recovery email' },
+      })
     return send({})
   }
   if (path === '/auth/v1/user' && method === 'PUT') {
@@ -291,7 +297,10 @@ try {
   await click('Forgot password?')
   await click('Send reset link')
   await page.getByText(/Too many email requests/).waitFor()
-  assert.equal(resetRequests, 2)
+  await click('Send reset link')
+  await page.getByText(/HealthFile could not send the reset email/).waitFor()
+  assert.equal(await page.getByText(/project team addresses/).count(), 0)
+  assert.equal(resetRequests, 3)
   await page.goto(url + '/?test=expired#error=access_denied&error_code=otp_expired')
   await page.getByText('This link is no longer valid').waitFor()
   assert.equal(new URL(page.url()).hash, '')
@@ -361,7 +370,7 @@ try {
   await fill()
   await page.getByLabel('Email', { exact: true }).fill('other@example.test')
   await click('Create account')
-  await page.getByText(/two emails per hour across all addresses/).waitFor()
+  await page.getByText(/The email limit was reached/).waitFor()
   await click('Already registered? Sign in')
   await fill()
   await click('Sign in')

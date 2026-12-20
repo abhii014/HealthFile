@@ -75,9 +75,7 @@ export function PasswordReset({
                   }}
                 />
               </label>
-              <p className="hint">
-                During testing, email delivery is limited to project team addresses.
-              </p>
+              <p className="hint">Only use the newest reset link. Keep it private.</p>
             </>
           )}
           {step === 'sent' && (
