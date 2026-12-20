@@ -59,10 +59,20 @@ test('Apply the trial migration and verify ownership of documents and storage pa
       'utf8',
     ),
   )
+  await pg.exec(
+    await readFile(
+      new URL('../supabase/migrations/20261220203207_record_entries.sql', import.meta.url),
+      'utf8',
+    ),
+  )
   await pg.exec('set role anon')
   await assert.rejects(pg.query('select * from public.healthfile_members'), /permission denied/)
   await pg.exec('set role authenticated')
   assert.equal((await one('select member_id from public.healthfile_records')).member_id, null)
+  assert.deepEqual((await one('select entries from public.healthfile_records')).entries, [])
+  const entries = [{ kind: 'lab', name: 'Demo marker', value: '<4.2', unit: 'U/L', range: '2–6' }]
+  await pg.query('update public.healthfile_records set entries=$1', [JSON.stringify(entries)])
+  await assert.rejects(pg.query("update public.healthfile_records set entries='{}'"), /check constraint/)
   const member = await one(
     "insert into public.healthfile_members(name,relationship) values ('Mira','Child') returning id",
   )
@@ -72,6 +82,7 @@ test('Apply the trial migration and verify ownership of documents and storage pa
   await pg.exec("update public.healthfile_members set name='Mira K'")
   assert.equal((await one('select name from public.healthfile_members')).name, 'Mira K')
   await pg.exec("set test.uid='" + b + "'")
+  assert.equal((await pg.query("update public.healthfile_records set entries='[]'")).affectedRows, 0)
   assert.equal((await one('select count(*) as n from public.healthfile_members')).n, 0)
   assert.equal((await pg.query('delete from public.healthfile_members')).affectedRows, 0)
   await assert.rejects(
@@ -88,6 +99,7 @@ test('Apply the trial migration and verify ownership of documents and storage pa
   assert.equal((await pg.query('delete from public.healthfile_records')).affectedRows, 0)
   assert.equal((await pg.query('delete from storage.objects')).affectedRows, 0)
   await pg.exec("set test.uid='" + a + "'")
+  assert.deepEqual((await one('select entries from public.healthfile_records')).entries, entries)
   await pg.exec('update public.healthfile_records set member_id=null')
   assert.equal((await pg.query('delete from public.healthfile_members')).affectedRows, 1)
   assert.equal((await pg.query('delete from storage.objects')).affectedRows, 1)

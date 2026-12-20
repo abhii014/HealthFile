@@ -16,6 +16,14 @@ The deployment is managed through [the HealthFile Vercel project](https://vercel
 - To enable direct signup for this test project, open [Supabase sign-in settings](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/providers), allow new signups, disable **Confirm email** and save. Run `pnpm run check:cloud` and check for `Email confirmation required: false`. Both hosted and local cloud builds use this setting.
 - Direct signup lets anyone with the link register an unused address without proving ownership. Use only sample records. Before any real use, verify email ownership, review accounts created during the trial and configure [allowed redirect URLs](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/url-configuration).
 
+## Medicines and lab results
+
+Use fictional documents only. Select **Scan document → Auto-fill with Groq AI → Try a sample scan** to try the printed medicine and lab examples. For an existing record, open **Edit details** or **Review details**, then scan the selected page. Nothing is scanned retroactively.
+
+Compare each suggested medicine name, dosage, timing and duration or lab test, result, unit and reference range with the original. Edit the text and choose **Confirm medicine** or **Confirm result**. Unconfirmed suggestions are discarded on **Save details**. **Add medicine** and **Add lab result** also work without AI. Open a saved entry in the editor to correct or remove it.
+
+Search the selected profile by medicine or test name. The scanner requests up to 12 printed entries per page and can miss or misread values. Each record supports up to 50 entries. The app provides no treatment advice or lab interpretation. Keep the original as your source of truth.
+
 ## Duplicate detection
 
 When you choose a PDF or photos, HealthFile checks the files against the selected profile and looks for repeated photos in the same upload. A match pauses any automatic scan. You can open a saved record from a fresh upload, remove repeated photos, cancel, or select **Continue anyway** to keep a copy. Nothing is deleted automatically.
@@ -51,7 +59,7 @@ Use a fictional document. Sign in to the hosted trial, select **Scan document**,
 - **Read text** uses the local OCR worker or selectable PDF text. This is also the fallback for a failed AI request. The separate SQLite demo uses only local recognition.
 - The function uses the shared Groq quota, with a five-second cooldown per account per active worker. This is a trial safeguard, not a durable usage cap. Review [Groq data controls](https://console.groq.com/docs/your-data) and enforce usage budgets before any wider rollout.
 
-The function source lives in `supabase/functions/scan-document`. Keep `GROQ_API_KEY` only in Supabase Edge Function secrets and the ignored local `.env.groq.local` file. For a new deployment, verify the target project and allowed origins, then run `pnpm exec supabase secrets set --env-file .env.groq.local` with only that entry, and `pnpm exec supabase functions deploy scan-document --use-api`. Keep JWT verification enabled. The Vercel build needs no Groq key. No schema migration is required. Run `pnpm test` and `pnpm run test:hosted` after a hosted build for offline simulations.
+The function source lives in `supabase/functions/scan-document`. Keep `GROQ_API_KEY` only in Supabase Edge Function secrets and the ignored local `.env.groq.local` file. For a new deployment, verify the target project and allowed origins, then run `pnpm exec supabase secrets set --env-file .env.groq.local` with only that entry, and `pnpm exec supabase functions deploy scan-document --use-api`. Keep JWT verification enabled. The Vercel build needs no Groq key. Apply the record entries migration before deploying the frontend. Run `pnpm test` and `pnpm run test:hosted` after a hosted build for offline simulations.
 
 ## Supabase trial on the development PC
 

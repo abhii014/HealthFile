@@ -1,5 +1,6 @@
 import { extract } from './extract.mjs'
 import { api, kinds } from './api'
+import { cleanEntries, type Entry } from './entries'
 export type Source = { blob: Blob; angle: number }
 export type Page = {
   draw: (canvas: HTMLCanvasElement, size: number) => Promise<void>
@@ -81,6 +82,7 @@ export type Doctor = {
   phones: string[]
 }
 export type Reading = {
+  entries: Entry[]
   clinic: string
   address: string
   date: string
@@ -122,7 +124,7 @@ export async function readWithGroq(page: Page, signal: AbortSignal): Promise<Rea
     )
   )
     throw Error('scan_unavailable')
-  return reading
+  return { ...reading, entries: cleanEntries(reading.entries) }
 }
 
 export async function scan(pages: Page[], status: (s: string) => void, signal: AbortSignal) {

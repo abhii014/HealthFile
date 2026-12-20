@@ -1,3 +1,4 @@
+import type { Entry } from './entries'
 export type Person = { name: string; email: string | null; id: string }
 export type Member = { id: string; name: string; relationship: string }
 export type Details = {
@@ -10,6 +11,7 @@ export type Details = {
   date: string
   starred: boolean
   review: boolean
+  entries: Entry[]
 }
 export type Doc = Details & {
   id: string
@@ -29,6 +31,7 @@ export const blank: Details = {
   date: '',
   starred: false,
   review: true,
+  entries: [],
 }
 export const kinds = ['Prescription', 'Lab report', 'Imaging', 'Other']
 export const titleOf = (d: Details) =>

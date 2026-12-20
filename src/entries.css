@@ -1,0 +1,96 @@
+.record-entries {
+  border-top: 1px solid var(--line);
+  padding: 16px 0 6px;
+}
+.record-entries h3 {
+  font-size: 16px;
+  margin-bottom: 6px;
+}
+.record-entries small,
+.entry-review p {
+  display: block;
+  color: var(--muted);
+  line-height: 1.5;
+  font-size: 13px;
+}
+.entry-review {
+  padding: 14px;
+  margin-top: 12px;
+  background: var(--pale);
+  border-radius: 14px;
+}
+.entry-review p {
+  margin-top: 5px;
+  color: var(--text);
+}
+.entry-card {
+  padding: 14px;
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+}
+.entry-card summary,
+.entry-summary strong,
+.entry-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.entry-card summary {
+  cursor: pointer;
+  list-style: none;
+}
+.entry-card summary::-webkit-details-marker {
+  display: none;
+}
+.entry-card summary .link {
+  align-self: flex-start;
+  font-weight: 600;
+  font-size: 13px;
+}
+.entry-summary {
+  min-width: 0;
+  flex: 1;
+}
+.entry-summary strong {
+  margin-bottom: 4px;
+  line-height: 1.4;
+}
+.entry-summary svg {
+  color: var(--blue);
+  flex: none;
+}
+.entry-summary div {
+  display: grid;
+  grid-template-columns: minmax(76px, 35%) 1fr;
+  gap: 8px;
+  line-height: 1.5;
+}
+.entry-inputs {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0;
+}
+.entry-inputs input {
+  margin: 5px 0 0;
+}
+.entry-actions {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.entry-actions button,
+.entry-card button.link {
+  font-size: 13px;
+  min-height: 36px;
+  gap: 5px;
+}
+.entry-actions button.secondary {
+  padding: 0 10px;
+  color: var(--blue);
+}
+.entry-actions button svg,
+.entry-card button svg {
+  width: 16px;
+}

@@ -26,6 +26,8 @@ import { readPages, readWithGroq, scan, type Doctor, type Page, type Source } fr
 import { printedDate } from './extract.mjs'
 import type { Member } from './api'
 import type { DoctorEntry } from './directory'
+import { EditEntries, SavedEntries, validEntry, type Draft } from './EntriesView'
+import { sameEntry } from './entries'
 import { checkFiles, fingerprint, type Matches } from './duplicates'
 
 type Props = {
@@ -40,7 +42,7 @@ type Props = {
   remove: (d: Doc) => void
   notice: (s: string) => void
 }
-type Suggestion = { key: keyof Details; value: string; page: number; source: string }
+type Suggestion = { key: Exclude<keyof Details, 'entries'>; value: string; page: number; source: string }
 const labels = {
   title: 'Record title',
   kind: 'Type',
@@ -126,6 +128,7 @@ export function RecordDialog({
   const [loading, setLoading] = useState(!!doc)
   const [confirm, setConfirm] = useState('')
   const [hints, setHints] = useState<Suggestion[]>([])
+  const [drafts, setDrafts] = useState<Draft[]>([])
   const [message, setMessage] = useState('')
   const [scanning, setScanning] = useState('')
   const controller = useRef<AbortController | null>(null)
@@ -230,7 +233,11 @@ export function RecordDialog({
     ctx.font = '38px Arial'
     ctx.fillText('Date: 2026-05-14', 72, 594)
     ctx.fillText('Patient: Alex Morgan', 72, 678)
-    ctx.fillText('Routine consultation', 72, 818)
+    ctx.font = '32px Arial'
+    ctx.fillText('Medicine: DemoMed A (fictional)', 72, 796)
+    ctx.fillText('Dosage: 1 tablet     Timing: Morning     Duration: 2 days', 72, 850)
+    ctx.fillText('Lab test                 Result       Unit       Reference range', 72, 959)
+    ctx.fillText('Demo marker          4.2           U/L         2.0 – 6.0', 72, 1014)
     ctx.fillStyle = '#536789'
     ctx.font = '32px Arial'
     ctx.fillText('FICTIONAL SAMPLE ONLY', 72, 1120)
@@ -248,6 +255,7 @@ export function RecordDialog({
     setMessage('')
   }
   function updateFiles(next: Source[], i = 0) {
+    setDrafts([])
     resetScan()
     setAutoRead(null)
     setPages([])
@@ -347,7 +355,19 @@ export function RecordDialog({
             ([key, value]) => value && !d[key as keyof Details],
           )
           const names = d.doctor ? [] : result.doctors
-          if (updates.length || names.length || result.date) {
+          if (updates.length || names.length || result.date || result.entries.length) {
+            setDrafts((old) => {
+              const combined = [...old]
+              for (const entry of result.entries) {
+                if (
+                  !d.entries.some((row) => sameEntry(row, entry)) &&
+                  !combined.some((row) => sameEntry(row.entry, entry)) &&
+                  combined.length < 50
+                )
+                  combined.push({ entry, page: pos + 1 })
+              }
+              return combined
+            })
             if (updates.length) {
               setD((old) => ({ ...old, ...Object.fromEntries(updates) }))
               setFilled((old) => [...old, ...updates.map(([key]) => key)])
@@ -357,6 +377,9 @@ export function RecordDialog({
             setMessage(
               [
                 'Page ' + (pos + 1) + ' · Check AI suggestions against the original before saving.',
+                result.entries.length
+                  ? 'Review medicines and lab results below. The scanner suggests up to 12 rows per page and can miss details.'
+                  : '',
                 result.date && !date && !d.date
                   ? 'Confirm the date manually. Groq read “' + result.date + '”.'
                   : '',
@@ -426,6 +449,7 @@ export function RecordDialog({
       }
       resetScan()
       setFilled([])
+      setDrafts([])
       setChanged(false)
       setEditing(false)
       notice(details ? 'Details saved' : cloudMode ? 'Saved to Supabase' : 'Saved to your local profile')
@@ -460,7 +484,10 @@ export function RecordDialog({
       <button className="secondary block" disabled={!page || !!busy} onClick={() => read(true)}>
         <Sparkles /> Scan page {pos + 1} with Groq
       </button>
-      <small>Sends this entire page to Groq AI. Use fictional documents only.</small>
+      <small>
+        Sends this entire page to Groq AI to read filing details, printed medicines and lab results. Use
+        fictional documents only.
+      </small>
     </div>
   )
   const buttons = (
@@ -659,8 +686,8 @@ export function RecordDialog({
               <span>
                 Auto-fill with Groq AI
                 <small>
-                  When you choose a document, its entire first page goes to Groq. Use fictional records
-                  only.
+                  Sends the entire first page to Groq for filing details, printed medicines and lab
+                  results. Use fictional records only.
                 </small>
               </span>
             </label>
@@ -831,6 +858,7 @@ export function RecordDialog({
                     <dd>{format(saved.added)}</dd>
                   </div>
                 </dl>
+                <SavedEntries entries={saved.entries} />
                 <button className="primary block" onClick={() => setEditing(true)}>
                   <Pencil />
                   {saved.review ? 'Review details' : 'Edit details'}
@@ -952,6 +980,19 @@ export function RecordDialog({
                   </div>
                 )}
                 <fieldset disabled={!!busy || !!scanning}>
+                  <EditEntries
+                    entries={d.entries}
+                    drafts={drafts}
+                    setDrafts={setDrafts}
+                    showPage={(number) => {
+                      setPos(number - 1)
+                      document.querySelector('dialog .viewer')?.scrollIntoView({ block: 'center' })
+                    }}
+                    change={(entries) => {
+                      setD((old) => ({ ...old, entries }))
+                      setChanged(true)
+                    }}
+                  />
                   {entryKeys.map((k) => (
                     <div key={k}>
                       <label>
@@ -996,7 +1037,7 @@ export function RecordDialog({
                   ))}
                   <button
                     className="primary block"
-                    disabled={!saved && !pages.length}
+                    disabled={(!saved && !pages.length) || d.entries.some((entry) => !validEntry(entry))}
                     onClick={() => save(true)}
                   >
                     <Check />
@@ -1006,6 +1047,7 @@ export function RecordDialog({
                     className="link block"
                     onClick={() => {
                       resetScan()
+                      setDrafts([])
                       setFilled([])
                       setD(saved || blank)
                       setChanged(false)

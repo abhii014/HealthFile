@@ -85,6 +85,30 @@ test('Ignore extra model fields, duplicate doctors, malformed phone numbers and 
   assert.throws(() => normalize({ doctors: 'bad' }))
 })
 
+test('transcriptions keep printed units, decimal places and signs without copying extra fields', () => {
+  const result = normalize({
+    doctors: [],
+    medicines: [
+      { name: 'DemoMed', dosage: '1 tablet', timing: '0-1-0', duration: null, advice: 'secret' },
+      { name: null, dosage: '5 mg' },
+    ],
+    labs: [
+      { name: 'Demo marker', value: '<0.50', unit: 'U/L', range: '0.20–1.00', patient: 'secret' },
+      { name: 'Missing result', range: '1–3' },
+      { name: 'Unclear', value: 3.4 },
+      null,
+    ],
+  })
+  assert.deepEqual(result.entries, [
+    { kind: 'medicine', name: 'DemoMed', dosage: '1 tablet', timing: '0-1-0', duration: '' },
+    { kind: 'lab', name: 'Demo marker', value: '<0.50', unit: 'U/L', range: '0.20–1.00' },
+  ])
+  assert.equal(
+    normalize({ doctors: [], medicines: Array(20).fill({ name: 'Demo' }) }).entries.length,
+    12,
+  )
+})
+
 test('AI dates require an unambiguous, valid calendar date with a full year', () => {
   for (const value of [
     '12-2-26',

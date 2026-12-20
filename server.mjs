@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { samples, kinds } from './samples.mjs'
 import { cloudConfig } from './supabase-config.mjs'
+import { cleanEntries } from './src/entries.ts'
 
 const hashPassword = promisify(scrypt)
 const root = fileURLToPath(new URL('.', import.meta.url))
@@ -32,7 +33,7 @@ const validDate = (s) =>
   Number.isFinite(Date.parse(s)) &&
   new Date(s).toISOString().startsWith(s)
 function clean(raw) {
-  const d = {}
+  const d = { entries: cleanEntries(raw?.entries) }
   for (const key of ['title', 'doctor', 'address', 'clinic', 'tags', 'date']) d[key] = text(raw?.[key])
   if (d.date && !validDate(d.date)) fail('Choose a valid document date.')
   if (raw?.kind && !kinds.includes(raw.kind)) fail('Choose a supported document type.')
@@ -50,7 +51,7 @@ async function body(req, limit) {
 }
 async function json(req) {
   try {
-    return JSON.parse((await body(req, 8192)).toString()) ?? {}
+    return JSON.parse((await body(req, 98304)).toString()) ?? {}
   } catch {
     fail('Invalid request.')
   }
@@ -69,6 +70,7 @@ const parseRecord = (row) => ({
   added: row.added,
   created: row.created,
   files: JSON.parse(row.files),
+  entries: [],
   ...JSON.parse(row.details),
 })
 export function app(database, cloud = null) {

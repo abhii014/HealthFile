@@ -1,5 +1,6 @@
 import { createClient, type User } from '@supabase/supabase-js'
 import { fingerprint } from './duplicates'
+import { cleanEntries } from './entries'
 import { localDay, profile, type Doc, type Library, type Member } from './api'
 
 const table = 'healthfile_records'
@@ -30,7 +31,12 @@ type Row = Omit<Doc, 'created' | 'date'> & {
   owner_id: string
 }
 function toDoc({ created_at, document_date, owner_id, ...row }: Row): Doc {
-  return { ...row, created: Date.parse(created_at), date: document_date || '' }
+  return {
+    ...row,
+    entries: cleanEntries(row.entries),
+    created: Date.parse(created_at),
+    date: document_date || '',
+  }
 }
 function toPerson(u: User) {
   const label = u.user_metadata?.display_name
@@ -257,6 +263,7 @@ export function connectCloud(config: { url: string; key: string }) {
         if (k in data) update[k] = typeof data[k] === 'string' ? data[k].trim() : data[k]
       }
       if ('date' in data) update.document_date = data.date || null
+      if ('entries' in data) update.entries = cleanEntries(data.entries)
       if ('member_id' in data) update.member_id = data.member_id || null
       return toDoc(
         checked(

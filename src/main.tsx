@@ -401,6 +401,7 @@ function App() {
                     d.kind,
                     d.address,
                     d.tags,
+                    ...d.entries.map((entry) => entry.name),
                     d.date,
                     d.added,
                     format(d.date),

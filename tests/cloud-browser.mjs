@@ -63,6 +63,13 @@ const scanner = createScanner(
               postal_address: '28 Maple Road, Fairview',
               document_type: 'Prescription',
               document_date: '12-2-26',
+              medicines: [
+                { name: 'DemoMed A', dosage: '1 tablet', timing: 'Morning', duration: '3 days' },
+              ],
+              labs: [
+                { name: 'Demo marker', value: '4.2', unit: 'U/L', range: '2.0 – 6.0' },
+                { name: 'Not reviewed', value: '9' },
+              ],
               doctors: [
                 {
                   name: 'Dr. Julia Smith',
@@ -343,6 +350,10 @@ try {
   await page.getByRole('button', { name: /Dr. Maya Rao/ }).click()
   assert.equal(await page.getByLabel('Doctor', { exact: true }).inputValue(), 'Dr. Maya Rao')
   await page.getByLabel('Clinic or lab').fill('User correction')
+  await page.getByLabel('Duration', { exact: true }).fill('2 days')
+  await page.screenshot({ path: 'test-results/entry-review.png' })
+  await click('Confirm medicine')
+  await page.getByRole('button', { name: 'Confirm result' }).first().click()
   await page.screenshot({ path: 'test-results/ai-review.png' })
   await click('Scan page 1 with Groq')
   await page.getByText(/Groq scan limit reached.*Used on-device/).waitFor({ timeout: 30000 })
@@ -352,6 +363,10 @@ try {
   await click('Save details')
   await click('Close')
   assert.equal(row.doctor, 'Dr. Maya Rao')
+  assert.deepEqual(row.entries, [
+    { kind: 'medicine', name: 'DemoMed A', dosage: '1 tablet', timing: 'Morning', duration: '2 days' },
+    { kind: 'lab', name: 'Demo marker', value: '4.2', unit: 'U/L', range: '2.0 – 6.0' },
+  ])
   assert.equal(row.clinic, 'User correction')
   assert.equal(row.document_date, '2026-05-14')
   assert.equal(row.member_id, member.id)
@@ -380,6 +395,14 @@ try {
   assert.match(await cards.innerText(), /User correction/)
   await click('Records')
   await page.locator('article').waitFor()
+  const search = page.getByLabel('Search records')
+  await search.fill('DemoMed')
+  assert.equal(await page.locator('article').count(), 1)
+  await search.fill('Demo marker')
+  assert.equal(await page.locator('article').count(), 1)
+  await search.fill('Not reviewed')
+  assert.equal(await page.locator('article').count(), 0)
+  await search.fill('')
   await click('Scan document')
   await optIn.check()
   await reupload()
@@ -397,6 +420,10 @@ try {
   await reupload()
   await click('Open saved record')
   await page.getByRole('button', { name: 'Edit details' }).waitFor()
+  await page.getByText('2 days', { exact: true }).waitFor()
+  await page.getByText('4.2', { exact: true }).waitFor()
+  await page.locator('.record-entries').scrollIntoViewIfNeeded()
+  await page.screenshot({ path: 'test-results/saved-entries.png' })
   await click('Close')
   assert.equal(infoRequests, 1)
   assert.equal(uploads, beforeDuplicates)
