@@ -16,13 +16,24 @@ The deployment is managed through [the HealthFile Vercel project](https://vercel
 - To enable direct signup for this test project, open [Supabase sign-in settings](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/providers), allow new signups, disable **Confirm email** and save. Run `pnpm run check:cloud` and check for `Email confirmation required: false`. Both hosted and local cloud builds use this setting.
 - Direct signup lets anyone with the link register an unused address without proving ownership. Use only sample records. Before any real use, verify email ownership, review accounts created during the trial and configure [allowed redirect URLs](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/url-configuration).
 
+## Test Groq scanning
+
+Use a fictional document. Sign in to the hosted trial, select **Scan document**, check **Auto-fill with Groq AI** and select **Try a sample scan**. Verify Garden Family Clinic, the address and date, choose the doctor, then select **Save details**. You can also opt in before choosing a PDF or photos. Only page one is sent automatically and this choice resets for every new document.
+
+- **Scan page … with Groq** sends one entire rendered page through the signed-in Supabase function to Groq, even before saving. It does not redact text on the page. Selecting **Stop** cannot recall an image already sent.
+- Check every suggested value. Review ambiguous dates manually. Registration, qualifications and phone details help identify doctors during review. Only the selected name goes into the Doctor field. A scan never saves a record by itself.
+- **Read text** uses the local OCR worker or selectable PDF text. This is also the fallback for a failed AI request. The separate SQLite demo uses only local recognition.
+- The function uses the shared Groq quota, with a five-second cooldown per account per active worker. This is a trial safeguard, not a durable usage cap. Review [Groq data controls](https://console.groq.com/docs/your-data) and enforce usage budgets before any wider rollout.
+
+The function source lives in `supabase/functions/scan-document`. Keep `GROQ_API_KEY` only in Supabase Edge Function secrets and the ignored local `.env.groq.local` file. For a new deployment, verify the target project and allowed origins, then run `pnpm exec supabase secrets set --env-file .env.groq.local` with only that entry, and `pnpm exec supabase functions deploy scan-document --use-api`. Keep JWT verification enabled. The Vercel build needs no Groq key. No schema migration is required. Run `pnpm test` and `pnpm run test:hosted` after a hosted build for offline simulations.
+
 ## Supabase trial on the development PC
 
 1. Double-click **Start Supabase.cmd** or open [HealthFile Cloud](http://127.0.0.1:4174/) while it is running. The app uses Supabase Auth, Postgres and private Storage in Mumbai. Opening the trial does not copy local data.
 2. Sign in with your existing HealthFile cloud account or create one as described above.
 3. Choose **Scan document → Try a sample scan**. Accept the clinic, save the record, sign out, sign in again and search for Garden Family Clinic. Check that the original opens and the other test account has its own library.
 
-Cloud sign-in is independent of the local demo. Supabase stores the account display name in user metadata. The table `healthfile_records` and the private bucket `healthfile-originals` use owner-based row-level security. OCR runs locally. Saving uploads originals and confirmed details to the configured project. Deleting a record removes its files through the Storage API before the database row. If connectivity fails, retry the action. Database and Storage writes are separate operations and interrupted requests may need manual cleanup. To remove an entire cloud account, remove its records and remaining objects first, then use the project dashboard to remove the Auth user.
+Cloud sign-in is independent of the local demo. Supabase stores the account display name in user metadata. The table `healthfile_records` and the private bucket `healthfile-originals` use owner-based row-level security. Saving uploads originals and confirmed details to the configured project. Deleting a record removes its files through the Storage API before the database row. If connectivity fails, retry the action. Database and Storage writes are separate operations and interrupted requests may need manual cleanup. To remove an entire cloud account, remove its records and remaining objects first, then use the project dashboard to remove the Auth user.
 
 ### If sign-in says “Email not confirmed”
 

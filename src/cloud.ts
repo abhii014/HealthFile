@@ -8,8 +8,7 @@ function authFailure(error: { code?: string; message: string; status?: number })
     throw Error(
       'No new email was sent. This trial shares a limit of two emails per hour across all addresses. Check the original inbox and spam for the newest confirmation link. You can still sign in after confirming. If needed, wait an hour before requesting another email.',
     )
-  if (error.status === 429)
-    throw Error('Too many requests. Please wait before trying again.')
+  if (error.status === 429) throw Error('Too many requests. Please wait before trying again.')
   if (error.code === 'email_address_not_authorized')
     throw Error(
       'This trial can only send mail to the Supabase project team. Use your team email or ask the owner for a test account.',
@@ -174,6 +173,20 @@ export function connectCloud(config: { url: string; key: string }) {
     }
     const uid = (await client.auth.getSession()).data.session?.user.id
     if (!uid || uid !== profile) return sessionChanged()
+    if (path === 'scan-document' && method === 'POST') {
+      const { image, signal } = body as { image: Blob; signal: AbortSignal }
+      const result = await client.functions.invoke('scan-document', {
+        body: image,
+        headers: { 'Content-Type': 'image/jpeg' },
+        signal,
+      })
+      if (uid !== profile) return sessionChanged()
+      if (result.error) {
+        if (result.response?.status === 429) throw Error('scan_limit')
+        throw Error('scan_unavailable')
+      }
+      return result.data
+    }
     if (path === 'account' && method === 'PATCH') {
       const display_name = data.name.trim()
       if (!display_name) throw Error('Enter a display name.')

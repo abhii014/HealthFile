@@ -848,6 +848,61 @@ fieldset {
   padding: 0;
   min-width: 0;
 }
+.ai-opt,
+.doctor-options {
+  background: #f3f6ff;
+  border: 1px solid #dbe5fd;
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 16px;
+}
+.ai-opt {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+.ai-opt input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--blue);
+}
+.ai-opt small,
+.doctor-options small {
+  margin-top: 4px;
+  color: #475d80;
+}
+.ai-scan {
+  margin-bottom: 14px;
+}
+.ai-scan button {
+  background: var(--pale);
+  color: #214fbf;
+  border-color: #ccdcff;
+  margin-bottom: 6px;
+}
+.doctor-options button {
+  width: 100%;
+  text-align: left;
+  justify-content: space-between;
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: white;
+  font-size: 13px;
+}
+.doctor-options button[aria-pressed='true'] {
+  color: #214fbf;
+  border-color: var(--blue);
+}
+.ai-label {
+  color: #214fbf;
+  font-size: 11px;
+  margin-left: 6px;
+}
 .suggestions {
   background: #eff5ff;
   border-radius: 10px;

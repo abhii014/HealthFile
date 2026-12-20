@@ -7,6 +7,7 @@ import { app } from '../server.mjs'
 import { mkdir, readFile } from 'node:fs/promises'
 import { preview } from 'vite'
 import { cloudConfig } from '../supabase-config.mjs'
+import { createScanner } from '../supabase/functions/scan-document/scanner.ts'
 
 const hosted = process.argv.includes('--hosted')
 const cloud = hosted
@@ -36,6 +37,50 @@ const user = {
   user_metadata: { display_name: 'Demo Tester' },
 }
 const errors = []
+let scans = 0
+const scanner = createScanner(
+  { url: cloud.url, anonKey: 'public-test', groqKey: 'test-only' },
+  async (endpoint, options) => {
+    if (endpoint === cloud.url + '/auth/v1/user') {
+      if (options.headers.authorization !== 'Bearer fake-for-test-only')
+        return new Response(null, { status: 401 })
+      return Response.json({ ...user, role: 'authenticated' })
+    }
+    if (endpoint !== 'https://api.groq.com/openai/v1/chat/completions')
+      throw Error('Unexpected endpoint')
+    const body = JSON.parse(options.body)
+    if (!body.messages[0].content[1].image_url.url.startsWith('data:image/jpeg;base64,/9j/'))
+      errors.push('Expected a rendered JPEG')
+    return Response.json({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              clinic_name: 'Garden Family Clinic',
+              postal_address: '28 Maple Road, Fairview',
+              document_type: 'Prescription',
+              document_date: '12-2-26',
+              doctors: [
+                {
+                  name: 'Dr. Julia Smith',
+                  registration_number: '1234',
+                  qualifications: 'MD',
+                  phone_numbers: ['00000001'],
+                },
+                {
+                  name: 'Dr. Maya Rao',
+                  registration_number: '5678',
+                  qualifications: 'MBBS',
+                  phone_numbers: ['00000002'],
+                },
+              ],
+            }),
+          },
+        },
+      ],
+    })
+  },
+)
 const click = (name, scope = page) => scope.getByRole('button', { name, exact: true }).click()
 let row = null,
   original = false
@@ -64,6 +109,27 @@ await page.route(cloud.url + '/**', async (route) => {
     path = new URL(req.url()).pathname,
     method = req.method()
   const send = (json) => route.fulfill({ json, headers: { 'access-control-allow-origin': url } })
+  if (path === '/functions/v1/scan-document') {
+    scans++
+    if (scans === 2)
+      return route.fulfill({
+        status: 429,
+        headers: { 'access-control-allow-origin': url },
+        json: { error: 'limit' },
+      })
+    const result = await scanner(
+      new Request(req.url(), {
+        method,
+        headers: { ...req.headers(), origin: 'https://gethealthfile.vercel.app' },
+        body: req.postDataBuffer(),
+      }),
+    )
+    return route.fulfill({
+      status: result.status,
+      json: await result.json(),
+      headers: { 'access-control-allow-origin': url },
+    })
+  }
   if (path === '/auth/v1/signup') {
     if (req.postDataJSON().email !== user.email)
       return route.fulfill({
@@ -213,6 +279,7 @@ try {
   await click('Scan document')
   await click('Try a sample scan')
   await page.getByRole('button', { name: 'Accept Doctor' }).waitFor({ timeout: 30000 })
+  assert.equal(scans, 0)
   await click('Accept Doctor')
   await page.getByLabel('Record title').fill('Cloud sample')
   await click('Save details')
@@ -226,6 +293,38 @@ try {
   await click('Delete permanently')
   await page.getByText('Your archive is ready').waitFor()
   assert(!original && !row)
+  await click('Scan document')
+  const optIn = page.getByRole('checkbox', { name: /Auto-fill with Groq AI/ })
+  assert.equal(await optIn.isChecked(), false)
+  await optIn.check()
+  await click('Try a sample scan')
+  await page.getByText('Which doctor did you see?').waitFor()
+  assert.equal(scans, 1)
+  assert.equal(await page.getByLabel('Doctor', { exact: true }).inputValue(), '')
+  assert.equal(await page.getByLabel('Document date').inputValue(), '')
+  await page.getByText(/Confirm the date manually/).waitFor()
+  assert.equal(await page.getByLabel('Clinic or lab').inputValue(), 'Garden Family Clinic')
+  assert.equal(await page.getByLabel('Address').inputValue(), '28 Maple Road, Fairview')
+  assert.equal(
+    await page.getByRole('combobox', { name: 'Type', exact: true }).inputValue(),
+    'Prescription',
+  )
+  assert(!row && !original)
+  await page.getByRole('button', { name: /Dr. Maya Rao/ }).click()
+  assert.equal(await page.getByLabel('Doctor', { exact: true }).inputValue(), 'Dr. Maya Rao')
+  await page.getByLabel('Clinic or lab').fill('User correction')
+  await page.screenshot({ path: 'test-results/ai-review.png' })
+  await click('Scan page 1 with Groq')
+  await page.getByText(/Groq scan limit reached.*Used on-device/).waitFor({ timeout: 30000 })
+  assert.equal(scans, 2)
+  assert.equal(await page.getByLabel('Clinic or lab').inputValue(), 'User correction')
+  await click('Accept Document date')
+  await click('Save details')
+  await click('Close')
+  assert.equal(row.doctor, 'Dr. Maya Rao')
+  assert.equal(row.clinic, 'User correction')
+  assert.equal(row.document_date, '2026-05-14')
+  assert(!JSON.stringify(row).includes('5678'))
   await click('Profile menu')
   await click('Sign out')
   await click('Sign out', page.getByRole('dialog'))

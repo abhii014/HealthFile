@@ -1,4 +1,5 @@
 import { extract } from './extract.mjs'
+import { api, kinds } from './api'
 export type Source = { blob: Blob; angle: number }
 export type Page = {
   draw: (canvas: HTMLCanvasElement, size: number) => Promise<void>
@@ -71,6 +72,57 @@ export async function readPages(files: Source[]) {
     dispose.forEach((fn) => fn())
     throw e
   }
+}
+
+export type Doctor = {
+  name: string
+  qualification: string
+  registration: string
+  phones: string[]
+}
+export type Reading = {
+  clinic: string
+  address: string
+  date: string
+  kind: string
+  doctors: Doctor[]
+}
+
+export async function readWithGroq(page: Page, signal: AbortSignal): Promise<Reading> {
+  // Render just the requested page, respecting rotation and dropping source metadata.
+  const canvas = document.createElement('canvas')
+  await page.draw(canvas, 2000)
+  signal.throwIfAborted()
+  const jpeg = (quality: number) =>
+    new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', quality))
+  let image = await jpeg(0.92)
+  const limit = 2 * 1024 * 1024
+  if (image && image.size > limit) image = await jpeg(0.72)
+  if (!image || image.size > limit || image.type !== 'image/jpeg') throw Error('scan_image')
+  signal.throwIfAborted()
+  const reading = (await api('scan-document', 'POST', {
+    image,
+    signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+  })) as Reading
+  if (
+    !reading ||
+    !Array.isArray(reading.doctors) ||
+    ![reading.clinic, reading.address, reading.kind, reading.date].every(
+      (value) => typeof value === 'string' && value.length <= 160,
+    ) ||
+    (reading.kind && !kinds.includes(reading.kind)) ||
+    reading.doctors.some(
+      (item) =>
+        !item ||
+        typeof item.name !== 'string' ||
+        typeof item.registration !== 'string' ||
+        typeof item.qualification !== 'string' ||
+        !Array.isArray(item.phones) ||
+        !item.phones.every((phone) => typeof phone === 'string'),
+    )
+  )
+    throw Error('scan_unavailable')
+  return reading
 }
 
 export async function scan(pages: Page[], status: (s: string) => void, signal: AbortSignal) {

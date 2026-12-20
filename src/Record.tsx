@@ -8,6 +8,7 @@ import {
   Trash2,
   Download,
   ScanText,
+  Sparkles,
   Check,
   Minus,
   Plus,
@@ -20,7 +21,8 @@ import {
 } from 'lucide-react'
 import { api, blank, format, kinds, titleOf, type Doc, type Details, errorText, cloudMode } from './api'
 import { Dialog, Select, StarButton, TypeIcon } from './ui'
-import { readPages, scan, type Page, type Source } from './files'
+import { readPages, readWithGroq, scan, type Doctor, type Page, type Source } from './files'
+import { printedDate } from './extract.mjs'
 
 type Props = {
   doc?: Doc
@@ -95,7 +97,10 @@ export function RecordDialog({ doc, mode, close, change, remove, notice }: Props
   const picker = useRef<HTMLInputElement>(null)
   const [changed, setChanged] = useState(false)
   const [retry, setRetry] = useState(0)
-  const [autoRead, setAutoRead] = useState(false)
+  const [autoRead, setAutoRead] = useState<'local' | 'ai' | null>(null)
+  const [useAI, setUseAI] = useState(false)
+  const [doctors, setDoctors] = useState<Doctor[]>([])
+  const [filled, setFilled] = useState<string[]>([])
   const page = pages[pos]
   const index = page?.source ?? 0
   const source = files[index]
@@ -155,8 +160,8 @@ export function RecordDialog({ doc, mode, close, change, remove, notice }: Props
   useEffect(() => () => controller.current?.abort(), [])
   useEffect(() => {
     if (autoRead && pages.length) {
-      setAutoRead(false)
-      void read()
+      setAutoRead(null)
+      void read(autoRead === 'ai')
     }
   }, [autoRead, pages])
   function sample() {
@@ -190,7 +195,8 @@ export function RecordDialog({ doc, mode, close, change, remove, notice }: Props
     canvas.toBlob((blob) => {
       if (blob) {
         updateFiles([{ blob, angle: 0 }])
-        setAutoRead(true)
+        setAutoRead(useAI ? 'ai' : 'local')
+        setUseAI(false)
       }
     })
   }
@@ -198,10 +204,17 @@ export function RecordDialog({ doc, mode, close, change, remove, notice }: Props
     controller.current?.abort()
     setScanning('')
     setHints([])
+    setDoctors([])
     setMessage('')
   }
   function updateFiles(next: Source[], i = 0) {
     resetScan()
+    setAutoRead(null)
+    setPages([])
+    if (filled.length) {
+      setD((old) => ({ ...old, ...Object.fromEntries(filled.map((key) => [key, ''])) }))
+      setFilled([])
+    }
     setError('')
     setZoom(100)
     setFiles(next)
@@ -221,6 +234,8 @@ export function RecordDialog({ doc, mode, close, change, remove, notice }: Props
     if (next.length > 10 || next.reduce((total, f) => total + f.blob.size, 0) > 15 * 1024 * 1024)
       return setError('Select up to 10 photos or one PDF, up to 15 MB total.')
     updateFiles(next, files.length)
+    if (cloudMode && !files.length && useAI) setAutoRead('ai')
+    setUseAI(false)
   }
   function move(direction: number) {
     const next = [...files]
@@ -228,26 +243,74 @@ export function RecordDialog({ doc, mode, close, change, remove, notice }: Props
     updateFiles(next, index + direction)
   }
   function setDetail(key: keyof Details, value: string) {
+    setFilled((keys) => keys.filter((k) => k !== key))
     setChanged(true)
     setD((old) => ({ ...old, [key]: value }))
     setHints((h) => h.filter((s) => s.key !== key))
   }
-  async function read() {
+  async function read(ai = false) {
     resetScan()
     const ctrl = new AbortController()
     controller.current = ctrl
     setEditing(true)
+    let fallback = ''
     try {
-      const result = await scan(pages, setScanning, ctrl.signal)
+      if (ai && cloudMode && page) {
+        setScanning('Reading page ' + (pos + 1) + ' with Groq…')
+        try {
+          const result = await readWithGroq(page, ctrl.signal)
+          if (ctrl.signal.aborted) return
+          const date = printedDate(result.date)
+          const fields = { clinic: result.clinic, address: result.address, kind: result.kind, date }
+          const updates = Object.entries(fields).filter(
+            ([key, value]) => value && !d[key as keyof Details],
+          )
+          const names = d.doctor ? [] : result.doctors
+          if (updates.length || names.length || result.date) {
+            if (updates.length) {
+              setD((old) => ({ ...old, ...Object.fromEntries(updates) }))
+              setFilled((old) => [...old, ...updates.map(([key]) => key)])
+              setChanged(true)
+            }
+            setDoctors(names)
+            setMessage(
+              [
+                'Page ' + (pos + 1) + ' · Check AI suggestions against the original before saving.',
+                result.date && !date && !d.date
+                  ? 'Confirm the date manually. Groq read “' + result.date + '”.'
+                  : '',
+              ]
+                .filter(Boolean)
+                .join(' '),
+            )
+            return
+          }
+          fallback = 'Groq found no new details.'
+        } catch (e) {
+          if (ctrl.signal.aborted) return
+          fallback = errorText(e) === 'scan_limit' ? 'Groq scan limit reached.' : 'Groq is unavailable.'
+        }
+        setMessage(fallback + ' Reading this page on your device.')
+      }
+      const result = await scan(
+        ai ? [page] : pages,
+        (status) => {
+          if (!ctrl.signal.aborted) setScanning(ai ? 'Reading on device…' : status)
+        },
+        ctrl.signal,
+      )
       if (ctrl.signal.aborted) return
-      const pending = (result.suggestions as Suggestion[]).filter((h) => !d[h.key])
+      const pending = (result.suggestions as Suggestion[])
+        .filter((h) => !d[h.key])
+        .map((h) => (ai ? { ...h, page: pos + 1 } : h))
       setHints(pending)
       setMessage(
-        result.ambiguous
-          ? 'Check the date manually. Multiple or ambiguous dates found.'
-          : pending.length
-            ? ''
-            : 'No additional fields found. You can type them below.',
+        (fallback ? fallback + ' Used on-device text recognition. ' : '') +
+          (result.ambiguous
+            ? 'Check the date manually. Multiple or ambiguous dates found.'
+            : pending.length
+              ? ''
+              : 'No additional fields found. You can type them below.'),
       )
     } catch {
       if (!ctrl.signal.aborted)
@@ -278,6 +341,7 @@ export function RecordDialog({ doc, mode, close, change, remove, notice }: Props
         setSaved(row)
       }
       resetScan()
+      setFilled([])
       setChanged(false)
       setEditing(false)
       notice(details ? 'Details saved' : cloudMode ? 'Saved to Supabase' : 'Saved to your local profile')
@@ -307,6 +371,14 @@ export function RecordDialog({ doc, mode, close, change, remove, notice }: Props
     setTimeout(() => URL.revokeObjectURL(link.href), 10000)
     setConfirm('')
   }
+  const aiScan = cloudMode && (
+    <div className="ai-scan">
+      <button className="secondary block" disabled={!page || !!busy} onClick={() => read(true)}>
+        <Sparkles /> Scan page {pos + 1} with Groq
+      </button>
+      <small>Sends this entire page to Groq AI. Use fictional documents only.</small>
+    </div>
+  )
   const buttons = (
     <>
       <button
@@ -409,6 +481,18 @@ export function RecordDialog({ doc, mode, close, change, remove, notice }: Props
         </section>
       ) : !files.length && !saved ? (
         <section className="pad">
+          {cloudMode && (
+            <label className="ai-opt">
+              <input type="checkbox" checked={useAI} onChange={(e) => setUseAI(e.target.checked)} />
+              <span>
+                Auto-fill with Groq AI
+                <small>
+                  When you choose a document, its entire first page goes to Groq. Use fictional records
+                  only.
+                </small>
+              </span>
+            </label>
+          )}
           <div
             className="drop"
             onDragOver={(e) => e.preventDefault()}
@@ -433,7 +517,7 @@ export function RecordDialog({ doc, mode, close, change, remove, notice }: Props
           <p className="hint">
             Use fictional records only.{' '}
             {cloudMode ? 'Saving uploads files to Supabase.' : 'Files are stored on this computer.'}{' '}
-            After choosing a file, select Read text to get suggestions.
+            Select Read text for on-device suggestions.
           </p>
         </section>
       ) : (
@@ -596,7 +680,12 @@ export function RecordDialog({ doc, mode, close, change, remove, notice }: Props
                   <Check />
                   {busy || 'Save now'}
                 </button>
-                <button disabled={!pages.length || !!busy} className="secondary block" onClick={read}>
+                {aiScan}
+                <button
+                  disabled={!pages.length || !!busy}
+                  className="secondary block"
+                  onClick={() => read()}
+                >
                   <ScanText /> Read text
                 </button>
                 <button className="link block" onClick={() => setEditing(true)}>
@@ -614,15 +703,49 @@ export function RecordDialog({ doc, mode, close, change, remove, notice }: Props
                     {scanning} Stop
                   </button>
                 ) : (
-                  <button className="secondary block" disabled={!pages.length || !!busy} onClick={read}>
-                    <ScanText />
-                    Read text
-                  </button>
+                  <>
+                    {aiScan}
+                    <button
+                      className="secondary block"
+                      disabled={!pages.length || !!busy}
+                      onClick={() => read()}
+                    >
+                      <ScanText />
+                      Read text
+                    </button>
+                  </>
                 )}
                 {message && (
                   <p role="status" className="tip">
                     {message}
                   </p>
+                )}
+                {doctors.length > 0 && (
+                  <div className="doctor-options" role="group" aria-label="Doctors on this page">
+                    <strong>Which doctor did you see?</strong>
+                    <small>Only the name you choose will be saved. Leave it blank if unsure.</small>
+                    {doctors.map((person) => (
+                      <button
+                        key={person.name}
+                        aria-pressed={d.doctor === person.name}
+                        onClick={() => setDetail('doctor', d.doctor === person.name ? '' : person.name)}
+                      >
+                        <span>
+                          {person.name}
+                          <small>
+                            {[
+                              person.qualification,
+                              person.registration && 'Reg. ' + person.registration,
+                              ...person.phones,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </small>
+                        </span>
+                        {d.doctor === person.name && <Check />}
+                      </button>
+                    ))}
+                  </div>
                 )}
                 {!!hints.length && (
                   <div className="suggestions">
@@ -661,6 +784,11 @@ export function RecordDialog({ doc, mode, close, change, remove, notice }: Props
                     <div key={k}>
                       <label>
                         {labels[k]}
+                        {filled.includes(k) && (
+                          <span className="ai-label" aria-hidden="true">
+                            AI
+                          </span>
+                        )}
                         <input
                           maxLength={160}
                           placeholder={k === 'tags' ? 'e.g. Annual, follow-up' : 'Optional'}
@@ -679,6 +807,11 @@ export function RecordDialog({ doc, mode, close, change, remove, notice }: Props
                           />
                           <label>
                             Document date
+                            {filled.includes('date') && (
+                              <span className="ai-label" aria-hidden="true">
+                                AI
+                              </span>
+                            )}
                             <input
                               type="date"
                               value={d.date}
@@ -701,6 +834,7 @@ export function RecordDialog({ doc, mode, close, change, remove, notice }: Props
                     className="link block"
                     onClick={() => {
                       resetScan()
+                      setFilled([])
                       setD(saved || blank)
                       setChanged(false)
                       setEditing(false)

@@ -22,6 +22,19 @@ function dateOf(line) {
     : '?'
 }
 
+// Require the complete printed date. A two-digit year or ambiguous day/month needs review.
+export function printedDate(raw) {
+  if (
+    typeof raw !== 'string' ||
+    !/^(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4}|\d{1,2}\s+[a-z]{3,9}[ ,]+\d{4}|[a-z]{3,9}\s+\d{1,2}[ ,]+\d{4})$/i.test(
+      raw,
+    )
+  )
+    return ''
+  const value = dateOf(raw)
+  return value === '?' ? '' : value
+}
+
 export function extract(pages) {
   const found = new Map()
   const dates = new Set()

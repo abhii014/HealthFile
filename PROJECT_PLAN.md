@@ -65,7 +65,7 @@ Keep medication names, doses, lab values, clinical interpretations and treatment
 
 ## Website design and storage
 
-**Current stack** — Use a static React and TypeScript frontend built with Vite and Supabase as the backend. Enforce ownership through [row-level security](https://supabase.com/docs/guides/database/postgres/row-level-security) on all exposed tables and storage objects. Only use the publishable key in the browser. Keep OCR in the browser. Saving to an account still uploads the original to private storage.
+**Current stack** — Use a static React and TypeScript frontend built with Vite and Supabase as the backend. Enforce ownership through [row-level security](https://supabase.com/docs/guides/database/postgres/row-level-security) on all exposed tables and storage objects. Only use the publishable key in the browser. Local OCR remains available. For fictional samples, signed-in testers can send one page at a time to Groq through a Supabase Edge Function. The app fills empty fields and lets the tester select a doctor before saving. Saving to an account uploads the original to private storage.
 
 - Offer **Take photo** and **Choose photos or PDF** as separate actions. [Browser camera capture support varies](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/capture). Test on both iPhone Safari and Android Chrome. Provide large touch targets, clear text labels and zoomable previews.
 - Start with an online save. If connectivity fails, keep the selected pages available while the tab stays open and offer a retry without duplicate records. Tell users when closing the tab could lose an unfinished upload.
