@@ -48,7 +48,8 @@ export let profile = ''
 export let cloudMode = false
 let remote: ReturnType<typeof import('./cloud').connectCloud> | undefined
 export async function initialize() {
-  const settings = await api('health')
+  const hosted = import.meta.env.HEALTHFILE_CLOUD
+  const settings = hosted ? { supabase: hosted } : await api('health')
   if (settings.supabase) {
     cloudMode = true
     const { connectCloud } = await import('./cloud')

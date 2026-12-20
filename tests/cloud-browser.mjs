@@ -4,11 +4,29 @@ import { chromium } from 'playwright'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
 import { app } from '../server.mjs'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
+import { preview } from 'vite'
+import { cloudConfig } from '../supabase-config.mjs'
 
-const cloud = { url: 'https://healthfile.example.test', key: 'sb_publishable_test' }
-const server = app(':memory:', cloud).listen(0, '127.0.0.1')
-await once(server, 'listening')
+const hosted = process.argv.includes('--hosted')
+const cloud = hosted
+  ? cloudConfig()
+  : { url: 'https://healthfile.example.test', key: 'sb_publishable_test' }
+async function serve() {
+  if (hosted) {
+    const config = JSON.parse(await readFile('vercel.json', 'utf8'))
+    const headers = Object.fromEntries(config.headers[0].headers.map((h) => [h.key, h.value]))
+    const site = await preview({
+      build: { outDir: config.outputDirectory },
+      preview: { host: '127.0.0.1', port: 0, headers },
+    })
+    return site.httpServer
+  }
+  const api = app(':memory:', cloud).listen(0, '127.0.0.1')
+  await once(api, 'listening')
+  return api
+}
+const server = await serve()
 const url = 'http://127.0.0.1:' + server.address().port
 const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome' })
 const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
@@ -25,6 +43,14 @@ let confirmed = false,
   resendCount = 0
 page.setDefaultTimeout(10000)
 page.on('pageerror', (e) => errors.push(e.message))
+// Deny all other network requests, including any accidental local API fallback.
+await page.route('**/*', (route) => {
+  const address = route.request().url()
+  if (address.startsWith(url + '/') && !(hosted && address.startsWith(url + '/api/')))
+    return route.continue()
+  errors.push(new URL(address).pathname)
+  return route.abort()
+})
 await page.route(cloud.url + '/**', async (route) => {
   const req = route.request(),
     path = new URL(req.url()).pathname,

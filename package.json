@@ -8,12 +8,14 @@
   },
   "scripts": {
     "build": "tsc --noEmit && vite build && node scripts/ocr-assets.mjs",
+    "build:hosted": "tsc --noEmit && node scripts/build-hosted.mjs",
     "start": "node server.mjs",
     "cloud": "node server.mjs --cloud",
     "format": "prettier --write src tests scripts *.mjs index.html",
     "test": "node --test tests/*.test.mjs",
     "test:browser": "node tests/browser.mjs",
     "test:cloud": "node tests/cloud-browser.mjs",
+    "test:hosted": "node tests/cloud-browser.mjs --hosted",
     "check:cloud": "node scripts/check-cloud.mjs"
   },
   "dependencies": {

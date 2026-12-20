@@ -1,13 +1,24 @@
 # HealthFile
 
-HealthFile is a test website for organizing fictional prescriptions and reports. The local demo and Supabase trial have separate accounts and storage. Both launchers serve the website on this computer.
+HealthFile is a test website for organizing fictional prescriptions and reports. [Open the hosted trial](https://healthfile-nine.vercel.app/) on a phone or desktop. It shares accounts and records with the Supabase launcher. The local SQLite demo has separate accounts and storage.
 
 **Use only fictional documents.** The local SQLite database is unencrypted on disk. No real patient records or reused passwords belong in either trial.
 
-## Supabase trial
+## Hosted trial on Vercel
+
+Sign in with a verified HealthFile cloud account. Your computer can be offline. Vercel serves the static website, including the OCR worker. Your browser contacts Supabase directly for sign-in, record details and private files. The sign-in page is public. The project uses the free Hobby plan for the personal trial.
+
+The deployment is managed through [the HealthFile Vercel project](https://vercel.com/hazrd1/healthfile). GitHub pushes do not automatically publish changes.
+
+- Use Node.js 24 and pnpm. Run `pnpm run build:hosted` followed by `pnpm run test:hosted` to test the static output against simulated responses. The test rejects requests to the local API.
+- Vercel runs the hosted build with production variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. Both are public browser configuration. Never substitute a secret or service-role key. If the project changes, also update the exact Supabase origin in the content security policy in `vercel.json`.
+- For a release, use the linked project. Check `vercel deploy --prod --dry --json` against the frontend allowlist in `.vercelignore`. Only then run `vercel deploy --prod`. Do not upload the working directory, environment files, local database or test results separately.
+- Confirmation links request the current website origin. The [Supabase URL configuration](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/url-configuration) controls which destinations are allowed. Use `https://healthfile-nine.vercel.app/` as the Site URL for hosted signups and allow `http://127.0.0.1:4174/` separately for local tests. If an existing link returns to localhost, reopen the hosted sign-in page after confirmation.
+
+## Supabase trial on the development PC
 
 1. Double-click **Start Supabase.cmd** or open [HealthFile Cloud](http://127.0.0.1:4174/) while it is running. The app uses Supabase Auth, Postgres and private Storage in Mumbai. Opening the trial does not copy local data.
-2. Choose **Create a cloud account**. Use the email on your Supabase project team and a new HealthFile password. Confirm via email and return to the original tab to sign in. If the link redirects to a different localhost port, return to the trial tab. The project owner can set the Auth Site URL to `http://127.0.0.1:4174/` in URL Configuration.
+2. Sign in with your existing HealthFile cloud account or choose **Create a cloud account**. Use the email on your Supabase project team and a new HealthFile password. Confirm via email and return to the original tab to sign in.
 3. For testers outside the project team, [Supabase's default mail service](https://supabase.com/docs/guides/auth/auth-smtp) restricts message delivery. The project owner can create confirmed test users in **Authentication → Users**. Do not give testers project administrator access.
 4. Choose **Scan document → Try a sample scan**. Accept the clinic, save the record, sign out, sign in again and search for Garden Family Clinic. Check that the original opens and the other test account has its own library.
 
@@ -72,6 +83,6 @@ Chrome must be installed for the browser suite. Set CHROME_CHANNEL to msedge to 
 - React, TypeScript and Vite serve the interface. Node and SQLite store the profiles, record details and original files in the ignored `.healthfile/trial.sqlite` database. Do not share that folder. The Node API checks record ownership. Passwords use salted scrypt hashes. A local session cookie identifies the active profile.
 - Up to ten JPEG, PNG or WebP images, or a single unlocked PDF of up to 40 pages, are supported per record. The combined limit is 15 MB. Reordering and rotation affect presentation. Downloads preserve the original bytes. Each photo can be downloaded individually.
 - PDF.js reads available PDF text. Tesseract.js runs in the browser on images and scanned pages. The worker, English model, fonts and scripts are bundled locally. Suggestions use simple rules. They can miss details or be wrong, particularly with handwriting. Review each one. The app does not interpret prescriptions, medicines or results.
-- The local demo uses its own API. Neither launcher publishes a website or provides automatic backups. The loopback links only work on the computer running the server. Phone-sized browser testing does not establish real phone camera compatibility.
+- The local demo uses its own API. Neither launcher publishes a website or provides automatic backups. The loopback links only work on the computer running the server. Use the Vercel address for phone testing. Phone-sized browser testing does not establish real phone camera compatibility.
 
 Before any real-data pilot, address the privacy, security, recovery, hosting and jurisdiction decisions in [the project plan](PROJECT_PLAN.md).

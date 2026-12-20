@@ -1,0 +1,20 @@
+# Only send the frontend and its build inputs.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.json
+!vercel.json
+!index.html
+!supabase-config.mjs
+!src
+!src/*.tsx
+!src/*.ts
+!src/*.mjs
+!src/*.css
+!public
+!public/mark.svg
+!public/archive.svg
+!scripts
+!scripts/ocr-assets.mjs
+!scripts/build-hosted.mjs

@@ -1,6 +1,6 @@
 # HealthFile | Product plan
 
-**Testing builds available** — [Open the trial guide](README.md) for the local SQLite demo and the separate Supabase trial. The cloud trial uses Supabase Auth, Postgres and private file storage in Mumbai. The React and Vite interface runs on the development computer. Hosting remains a future decision.
+**Testing builds available** — [Open HealthFile on Vercel](https://healthfile-nine.vercel.app/) or [read the trial guide](README.md) for the local SQLite demo and the separate Supabase trial. The hosted website and the local cloud launcher use the same Supabase Auth, Postgres and private file storage in Mumbai.
 
 **Agreed direction** — An English-language, mobile-friendly website for a small private trial with fictional records. The first month must cost $0, including hosting, authentication, storage and OCR. Revisit spending only after testing. HealthFile is a working name.
 
@@ -12,7 +12,7 @@
 | Sign-in | [Supabase Auth](https://supabase.com/docs/guides/auth/general-configuration) | 50,000 monthly active users included on Free. Create separate confirmed test accounts ahead of time and turn off public registration. [Built-in email delivery](https://supabase.com/docs/guides/auth/auth-smtp) is restricted to project team addresses. Defer email recovery tests and SMS. |
 | Photos and PDFs | [Supabase Storage](https://supabase.com/docs/guides/storage/security/access-control) | 1 GB storage, 5 GB uncached and 5 GB cached outbound transfer per month on Free. Keep originals in a private bucket. Load full files only when opened. |
 | Printed text and PDFs | [Tesseract.js](https://github.com/naptha/tesseract.js) and [PDF.js](https://mozilla.github.io/pdf.js/) | Run locally in the browser with no per-page API charge. Use simple rules for filing suggestions. No paid AI key or model training. |
-| Website | [Cloudflare Pages Free](https://developers.cloudflare.com/pages/framework-guides/nextjs/deploy-a-static-nextjs-site/) | Use a static Next.js export and the included pages.dev address. [Static requests are free](https://developers.cloudflare.com/pages/functions/pricing/). Keep user documents out of the deployed site. |
+| Website | [Vercel Hobby](https://vercel.com/docs/plans/hobby) | Host the static React and Vite build for this personal trial. Keep user documents out of the deployment. |
 
 **Trial estimate** — Five testers saving 20 sample records each at 2 MB per record would use about 200 MB. Opening each original twice would transfer roughly 400 MB plus other traffic. Check actual storage and transfer weekly, especially with multipage scans.
 
@@ -65,7 +65,7 @@ Keep medication names, doses, lab values, clinical interpretations and treatment
 
 ## Website design and storage
 
-**Suggested starting stack** — Use a static Next.js and TypeScript frontend with Supabase as the backend. Enforce ownership through [row-level security](https://supabase.com/docs/guides/database/postgres/row-level-security) on all exposed tables and storage objects. Only use the publishable key in the browser. Keep OCR in the browser. Saving to an account still uploads the original to private storage.
+**Current stack** — Use a static React and TypeScript frontend built with Vite and Supabase as the backend. Enforce ownership through [row-level security](https://supabase.com/docs/guides/database/postgres/row-level-security) on all exposed tables and storage objects. Only use the publishable key in the browser. Keep OCR in the browser. Saving to an account still uploads the original to private storage.
 
 - Offer **Take photo** and **Choose photos or PDF** as separate actions. [Browser camera capture support varies](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/capture). Test on both iPhone Safari and Android Chrome. Provide large touch targets, clear text labels and zoomable previews.
 - Start with an online save. If connectivity fails, keep the selected pages available while the tab stays open and offer a retry without duplicate records. Tell users when closing the tab could lose an unfinished upload.
