@@ -30,7 +30,15 @@ await page.route(cloud.url + '/**', async (route) => {
     path = new URL(req.url()).pathname,
     method = req.method()
   const send = (json) => route.fulfill({ json, headers: { 'access-control-allow-origin': url } })
-  if (path === '/auth/v1/signup') return send(user)
+  if (path === '/auth/v1/signup') {
+    if (req.postDataJSON().email !== user.email)
+      return route.fulfill({
+        status: 429,
+        headers: { 'access-control-allow-origin': url },
+        json: { msg: 'Email rate limit exceeded' },
+      })
+    return send(user)
+  }
   if (path === '/auth/v1/resend') {
     const body = req.postDataJSON()
     if (body.email !== user.email || body.type !== 'signup' || body.password)
@@ -39,7 +47,7 @@ await page.route(cloud.url + '/**', async (route) => {
     if (resendCount === 1)
       return route.fulfill({
         status: 429,
-        headers: { 'access-control-allow-origin': url },
+        headers: { 'access-control-allow-origin': url, 'x-supabase-api-version': '2024-01-01' },
         json: { error_code: 'over_email_send_rate_limit', msg: 'Rate limited' },
       })
     return send({})
@@ -130,11 +138,19 @@ try {
   assert.equal(await page.getByLabel('Password', { exact: true }).inputValue(), '')
   assert(await page.getByRole('button', { name: /Resend confirmation in/ }).isDisabled())
   await page.reload()
+  await click('Create a cloud account')
+  await page.getByLabel('Display name').fill('Another tester')
+  await fill()
+  await page.getByLabel('Email', { exact: true }).fill('other@example.test')
+  await click('Create account')
+  await page.getByText(/two emails per hour across all addresses/).waitFor()
+  await click('Already registered? Sign in')
   await fill()
   await click('Sign in')
   await page.getByText(/Check your email/).waitFor()
   await click('Resend confirmation email')
-  await page.getByText(/paused new requests/).waitFor()
+  await page.getByText(/No new email was sent/).waitFor()
+  assert(await page.getByRole('button', { name: 'Sign in', exact: true }).isEnabled())
   await click('Resend confirmation email')
   await page.getByText(/A new link was requested/).waitFor()
   await page.screenshot({ path: 'test-results/confirmation.png' })

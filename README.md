@@ -15,7 +15,9 @@ Cloud sign-in is independent of the local demo. Supabase stores the account disp
 
 ### If sign-in says “Email not confirmed”
 
-Your cloud account is waiting for verification. Open the newest Supabase signup email in your inbox or spam folder and follow its confirmation link. If the email is missing, enter the original email address on the sign-in page and select **Resend confirmation email** once. No password is needed to request a new link. If you reach the email limit, wait for the cooldown before retrying. Return to the original tab to sign in with your HealthFile password. Do not share confirmation links or passwords.
+Your cloud account is waiting for verification. Open the newest Supabase signup email in your original inbox or spam folder and follow its confirmation link. Return to the original tab to sign in with your HealthFile password. Do not share confirmation links or passwords.
+
+The [built-in Supabase sender](https://supabase.com/docs/guides/auth/rate-limits) allows two messages per hour across the project. Changing addresses uses the same quota. If you hit the email limit, you can still confirm an existing link and sign in. If the link is missing, allow an hour after the last send before requesting one new confirmation for the original team email. The shorter countdown on the resend button only spaces out clicks.
 
 ### Connecting another checkout
 

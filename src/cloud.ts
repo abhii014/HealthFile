@@ -4,10 +4,12 @@ import { localDay, profile, type Doc, type Library } from './api'
 const table = 'healthfile_records'
 const bucket = 'healthfile-originals'
 function authFailure(error: { code?: string; message: string; status?: number }): never {
-  if (error.status === 429 || error.code === 'over_email_send_rate_limit')
+  if (error.code === 'over_email_send_rate_limit' || /email rate limit exceeded/i.test(error.message))
     throw Error(
-      'Supabase has paused new requests. Check your inbox and spam for the latest link. If it’s missing, try again in an hour.',
+      'No new email was sent. This trial shares a limit of two emails per hour across all addresses. Check the original inbox and spam for the newest confirmation link. You can still sign in after confirming. If needed, wait an hour before requesting another email.',
     )
+  if (error.status === 429)
+    throw Error('Too many requests. Please wait before trying again.')
   if (error.code === 'email_address_not_authorized')
     throw Error(
       'This trial can only send mail to the Supabase project team. Use your team email or ask the owner for a test account.',

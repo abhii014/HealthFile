@@ -279,8 +279,8 @@ function App() {
         <p className="hint">
           {cloudMode
             ? panel === 'signup'
-              ? 'Use your project team email and choose a new HealthFile password. Other testers need a confirmed account from the project owner.'
-              : 'Use your HealthFile cloud account. Local demo logins are separate.'
+              ? 'Only Supabase project team addresses can receive confirmation emails in this trial. If you already registered, use the newest link in your original inbox.'
+              : 'Use your HealthFile cloud account. Local demo logins are separate. Check your inbox before requesting another email.'
             : 'Local test accounts only. Use a fictional email and a unique test password. There is no password recovery.'}
         </p>
       )}
