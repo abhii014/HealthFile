@@ -221,10 +221,7 @@ function App() {
   const authForm = (
     <form key={panel === 'signup' ? 'signup' : 'signin'} className="pad authform" onSubmit={auth}>
       {cloudMode && !confirmation && (
-        <p className="tip">
-          Supabase cloud trial · Fictional records only. Files you save here are uploaded to the Mumbai
-          project.
-        </p>
+        <p className="tip">Use fictional records only. Files are stored in the cloud in Mumbai.</p>
       )}
       {confirmation && (
         <section role="status" className="tip verify">
@@ -279,8 +276,8 @@ function App() {
         <p className="hint">
           {cloudMode
             ? panel === 'signup'
-              ? 'Only Supabase project team addresses can receive confirmation emails in this trial. If you already registered, use the newest link in your original inbox.'
-              : 'Use your HealthFile cloud account. Local demo logins are separate. Check your inbox before requesting another email.'
+              ? 'Choose a unique test password. Use this email and password to sign in again.'
+              : 'Use the email and password you chose for HealthFile. Local demo accounts are separate.'
             : 'Local test accounts only. Use a fictional email and a unique test password. There is no password recovery.'}
         </p>
       )}
@@ -295,10 +292,10 @@ function App() {
       <button className="primary block" disabled={pending}>
         {pending ? 'Please wait…' : panel === 'signup' ? 'Create account' : 'Sign in'}
       </button>
-      {cloudMode && panel !== 'signup' && (
+      {cloudMode && confirmation && (
         <button
           type="button"
-          className={confirmation ? 'secondary block' : 'link block'}
+          className="secondary block"
           disabled={pending || cooldown > 0}
           onClick={(e) => resend(e.currentTarget)}
         >

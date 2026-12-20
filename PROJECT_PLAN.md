@@ -1,6 +1,6 @@
 # HealthFile | Product plan
 
-**Testing builds available** — [Open HealthFile on Vercel](https://healthfile-nine.vercel.app/) or [read the trial guide](README.md) for the local SQLite demo and the separate Supabase trial. The hosted website and the local cloud launcher use the same Supabase Auth, Postgres and private file storage in Mumbai.
+**Testing builds available** — [Open HealthFile on Vercel](https://gethealthfile.vercel.app/) or [read the trial guide](README.md) for the local SQLite demo and the separate Supabase trial. The hosted website and the local cloud launcher use the same Supabase Auth, Postgres and private file storage in Mumbai.
 
 **Agreed direction** — An English-language, mobile-friendly website for a small private trial with fictional records. The first month must cost $0, including hosting, authentication, storage and OCR. Revisit spending only after testing. HealthFile is a working name.
 
@@ -9,7 +9,7 @@
 | Need | Proposed service | Trial limits and choices |
 | --- | --- | --- |
 | Profiles and searchable details | [Supabase Free](https://supabase.com/pricing) | 500 MB PostgreSQL database per project. Store only record details and references here. |
-| Sign-in | [Supabase Auth](https://supabase.com/docs/guides/auth/general-configuration) | 50,000 monthly active users included on Free. Create separate confirmed test accounts ahead of time and turn off public registration. [Built-in email delivery](https://supabase.com/docs/guides/auth/auth-smtp) is restricted to project team addresses. Defer email recovery tests and SMS. |
+| Sign-in | [Supabase Auth](https://supabase.com/docs/guides/auth/general-configuration) | Testers create a profile with a display name, email and password. Open their archive immediately on successful signup. Require email and password on subsequent sign-ins. |
 | Photos and PDFs | [Supabase Storage](https://supabase.com/docs/guides/storage/security/access-control) | 1 GB storage, 5 GB uncached and 5 GB cached outbound transfer per month on Free. Keep originals in a private bucket. Load full files only when opened. |
 | Printed text and PDFs | [Tesseract.js](https://github.com/naptha/tesseract.js) and [PDF.js](https://mozilla.github.io/pdf.js/) | Run locally in the browser with no per-page API charge. Use simple rules for filing suggestions. No paid AI key or model training. |
 | Website | [Vercel Hobby](https://vercel.com/docs/plans/hobby) | Host the static React and Vite build for this personal trial. Keep user documents out of the deployment. |
@@ -73,7 +73,7 @@ Keep medication names, doses, lab values, clinical interpretations and treatment
 
 ## Privacy and reliability
 
-**During the trial** — Show “Sample records only” and supply fictional files. Restrict sign-up to testers. Avoid real patient details in screenshots, analytics, logs, and support requests.
+**During the trial** — Show “Sample records only” and supply fictional files. Anyone with the link can sign up. Treat email addresses as unverified and avoid real patient details in screenshots, analytics, logs, and support requests.
 
 - Enforce ownership on the server for every record, file, preview, search and export. Use private storage, encrypted connections, encryption at rest and explicit sign-out. Review session lifetimes before accepting real data. Keep health information out of URLs and third-party tracking tools.
 - Validate file content and size, restrict supported formats, generate internal filenames, and restrict access to uploaded files. Use the [OWASP file upload guidance](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html) and [web application security standard](https://asvs.owasp.org/) as engineering references.

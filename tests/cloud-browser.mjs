@@ -39,8 +39,16 @@ const errors = []
 const click = (name, scope = page) => scope.getByRole('button', { name, exact: true }).click()
 let row = null,
   original = false
-let confirmed = false,
+let directSignup = true,
+  confirmed = false,
   resendCount = 0
+const session = {
+  user,
+  expires_in: 3600,
+  access_token: 'fake-for-test-only',
+  refresh_token: 'test-only',
+  token_type: 'bearer',
+}
 page.setDefaultTimeout(10000)
 page.on('pageerror', (e) => errors.push(e.message))
 // Deny all other network requests, including any accidental local API fallback.
@@ -63,6 +71,11 @@ await page.route(cloud.url + '/**', async (route) => {
         headers: { 'access-control-allow-origin': url },
         json: { msg: 'Email rate limit exceeded' },
       })
+    if (directSignup) {
+      if (req.postDataJSON().data.display_name !== user.user_metadata.display_name)
+        errors.push('Missing signup display name')
+      return send(session)
+    }
     return send(user)
   }
   if (path === '/auth/v1/resend') {
@@ -85,14 +98,7 @@ await page.route(cloud.url + '/**', async (route) => {
       json: { error_code: 'email_not_confirmed', msg: 'Email not confirmed' },
     })
   }
-  if (path === '/auth/v1/token')
-    return send({
-      user,
-      expires_in: 3600,
-      access_token: 'fake-for-test-only',
-      refresh_token: 'test-only',
-      token_type: 'bearer',
-    })
+  if (path === '/auth/v1/token') return send(session)
   if (path === '/auth/v1/user') return send(user)
   if (path === '/auth/v1/logout') return send({})
   if (path === '/rest/v1/healthfile_records') {
@@ -150,6 +156,7 @@ try {
   await mkdir('test-results', { recursive: true })
   await page.goto(url)
   await page.getByText('Sign in to HealthFile Cloud').waitFor()
+  assert.equal(await page.getByText(/Resend confirmation/).count(), 0)
   await page.screenshot({ path: 'test-results/cloud.png' })
   await click('Create a cloud account')
   await page.getByLabel('Display name').fill('Demo Tester')
@@ -157,6 +164,25 @@ try {
     await page.getByLabel('Email', { exact: true }).fill(user.email)
     await page.getByLabel('Password', { exact: true }).fill('fictional-only')
   }
+  await fill()
+  await click('Create account')
+  await page.getByText('Your archive is ready').waitFor()
+  assert.equal(resendCount, 0)
+  await click('Profile menu')
+  await click('Sign out')
+  await click('Sign out', page.getByRole('dialog'))
+  confirmed = true
+  await fill()
+  await click('Sign in')
+  await page.getByText('Your archive is ready').waitFor()
+  await click('Profile menu')
+  await click('Sign out')
+  await click('Sign out', page.getByRole('dialog'))
+  // Older pending accounts and projects that require confirmation still have a recovery path.
+  directSignup = false
+  confirmed = false
+  await click('Create a cloud account')
+  await page.getByLabel('Display name').fill('Demo Tester')
   await fill()
   await click('Create account')
   await page.getByText(/Check your email/).waitFor()
@@ -205,7 +231,7 @@ try {
   await click('Sign out', page.getByRole('dialog'))
   await page.getByText('Sign in to HealthFile Cloud').waitFor()
   assert.deepEqual(errors, [])
-  console.log('Passed simulated cloud confirmation, login, upload, edit, reopen, delete and sign-out.')
+  console.log('Passed direct signup, login, confirmation fallback and cloud records simulations.')
 } catch (e) {
   console.error(errors, (await page.locator('body').innerText()).slice(-500))
   throw e
