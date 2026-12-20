@@ -52,14 +52,17 @@ export const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Plea
 export let profile = ''
 export let cloudMode = false
 let remote: ReturnType<typeof import('./cloud').connectCloud> | undefined
-export async function initialize() {
+export type Recovery = { status: 'reset'; email: string } | { status: 'expired' }
+export async function initialize(): Promise<Recovery | null> {
   const hosted = import.meta.env.HEALTHFILE_CLOUD
   const settings = hosted ? { supabase: hosted } : await api('health')
   if (settings.supabase) {
     cloudMode = true
     const { connectCloud } = await import('./cloud')
     remote = connectCloud(settings.supabase)
+    return remote('recovery-link', 'GET', undefined)
   }
+  return null
 }
 export function setProfile(id: string) {
   profile = id

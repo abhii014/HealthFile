@@ -16,6 +16,16 @@ The deployment is managed through [the HealthFile Vercel project](https://vercel
 - To enable direct signup for this test project, open [Supabase sign-in settings](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/providers), allow new signups, disable **Confirm email** and save. Run `pnpm run check:cloud` and check for `Email confirmation required: false`. Both hosted and local cloud builds use this setting.
 - Direct signup lets anyone with the link register an unused address without proving ownership. Use only sample records. Before any real use, verify email ownership, review accounts created during the trial and configure [allowed redirect URLs](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/url-configuration).
 
+## Forgotten cloud password
+
+Choose **Forgot password?** on the cloud sign-in page, enter the email on the HealthFile account and select **Send reset link**. Open the newest link in that mailbox and enter a new HealthFile password twice. Sign in again after the change. Never share the link. A used or expired link requires a new request. Local SQLite accounts do not use Supabase email.
+
+Signup confirmation remains off for the trial. Use an address you control. Someone who owns the mailbox can reset the associated HealthFile password even if somebody else registered that address. Use fictional records only.
+
+The production Site URL is `https://gethealthfile.vercel.app`. The default Supabase reset link returns there. The reset screen uses a separate in-memory Supabase client, clears the callback from the address bar and does not load the archive. Refreshing during recovery requires a new link.
+
+The [built-in Supabase sender](https://supabase.com/docs/guides/auth/auth-smtp) is restricted to team addresses and a shared limit of two messages per hour. To deliver resets to ordinary users, configure a dedicated sender in [HealthFile SMTP settings](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/smtp). Keep its credentials in the dashboard. Disable email link tracking and test with a fictional account at an inbox you control.
+
 ## Medicines and lab results
 
 Use fictional documents only. Select **Scan document → Auto-fill with Groq AI → Try a sample scan** to try the printed medicine and lab examples. For an existing record, open **Edit details** or **Review details**, then scan the selected page. Nothing is scanned retroactively.

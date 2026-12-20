@@ -41,6 +41,9 @@ let member = null
 let scans = 0
 let infoRequests = 0
 let uploads = 0
+let resetRequests = 0
+let passwordChanges = 0
+let libraryRequests = 0
 const scanner = createScanner(
   { url: cloud.url, anonKey: 'public-test', groqKey: 'test-only' },
   async (endpoint, options) => {
@@ -140,6 +143,28 @@ await page.route(cloud.url + '/**', async (route) => {
       headers: { 'access-control-allow-origin': url },
     })
   }
+  if (path === '/auth/v1/recover') {
+    resetRequests++
+    if (
+      req.postDataJSON().email !== user.email ||
+      req.postDataJSON().password ||
+      new URL(req.url()).searchParams.get('redirect_to') !== 'https://gethealthfile.vercel.app/'
+    )
+      errors.push('Unexpected reset request')
+    if (resetRequests === 2)
+      return route.fulfill({
+        status: 429,
+        headers: { 'access-control-allow-origin': url, 'x-supabase-api-version': '2024-01-01' },
+        json: { error_code: 'over_email_send_rate_limit', msg: 'Rate limited' },
+      })
+    return send({})
+  }
+  if (path === '/auth/v1/user' && method === 'PUT') {
+    if (req.postDataJSON().password !== 'fictional-new-password')
+      errors.push('Unexpected password update')
+    passwordChanges++
+    return send(user)
+  }
   if (path === '/auth/v1/signup') {
     if (req.postDataJSON().email !== user.email)
       return route.fulfill({
@@ -194,6 +219,7 @@ await page.route(cloud.url + '/**', async (route) => {
     return send(member ? [member] : [])
   }
   if (path === '/rest/v1/healthfile_records') {
+    libraryRequests++
     if (method === 'POST') {
       row = {
         owner_id: user.id,
@@ -255,6 +281,49 @@ try {
   await page.getByText('Sign in to HealthFile Cloud').waitFor()
   assert.equal(await page.getByText(/Resend confirmation/).count(), 0)
   await page.screenshot({ path: 'test-results/cloud.png' })
+  await page.getByLabel('Email', { exact: true }).fill(user.email)
+  await click('Forgot password?')
+  assert.equal(await page.getByLabel('Email', { exact: true }).inputValue(), user.email)
+  await click('Send reset link')
+  await page.getByText('Reset link requested').waitFor()
+  await page.screenshot({ path: 'test-results/reset-request.png' })
+  await click('Back to sign in')
+  await click('Forgot password?')
+  await click('Send reset link')
+  await page.getByText(/Too many email requests/).waitFor()
+  assert.equal(resetRequests, 2)
+  await page.goto(url + '/?test=expired#error=access_denied&error_code=otp_expired')
+  await page.getByText('This link is no longer valid').waitFor()
+  assert.equal(new URL(page.url()).hash, '')
+  await click('Request a new link')
+  await click('Back to sign in')
+  await page.goto(
+    url +
+      '/?test=reset#' +
+      new URLSearchParams({
+        type: 'recovery',
+        access_token: session.access_token,
+        refresh_token: session.refresh_token,
+        token_type: 'bearer',
+        expires_in: '3600',
+      }),
+  )
+  await page.getByText('Choose a new password').waitFor()
+  assert.equal(new URL(page.url()).hash, '')
+  await page.screenshot({ path: 'test-results/reset-form.png' })
+  await page.getByLabel('New password', { exact: true }).fill('fictional-new-password')
+  await page.getByLabel('Confirm new password').fill('fictional-other-password')
+  await click('Update password')
+  await page.getByText(/passwords do not match/).waitFor()
+  assert.equal(passwordChanges, 0)
+  await page.getByLabel('Confirm new password').fill('fictional-new-password')
+  await click('Update password')
+  await page.getByText('Password updated').waitFor()
+  assert.equal(passwordChanges, 1)
+  assert.equal(libraryRequests, 0)
+  await click('Sign in')
+  await page.reload()
+  await page.getByText('Sign in to HealthFile Cloud').waitFor()
   await click('Create a cloud account')
   await page.getByLabel('Display name').fill('Demo Tester')
   async function fill() {

@@ -1,7 +1,10 @@
 project_id = "healthfile"
 
-# Fictional-record trial only. Signup does not prove ownership of the email address.
+[auth]
+site_url = "https://gethealthfile.vercel.app"
+
 [auth.email]
+# Test accounts can sign up directly. Recovery emails are requested on demand.
 enable_confirmations = false
 
 [functions.scan-document]

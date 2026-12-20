@@ -32,6 +32,7 @@ import {
 } from 'lucide-react'
 import { Dialog, Logo, Select, StarButton, TypeIcon } from './ui'
 import { RecordDialog } from './Record'
+import { PasswordReset, type PasswordScreen } from './PasswordReset'
 import { Doctors } from './Doctors'
 import type { DoctorEntry } from './directory'
 import { ProfileSelect, FamilyDialog, MoveDialog } from './Family'
@@ -89,6 +90,7 @@ function App() {
   const [pending, setPending] = useState(false)
   const [confirmation, setConfirmation] = useState<'pending' | 'resent' | null>(null)
   const [email, setEmail] = useState('')
+  const [recovery, setRecovery] = useState<PasswordScreen | null>(null)
   const [cooldown, setCooldown] = useState(0)
   useEffect(() => {
     if (!cooldown) return
@@ -140,7 +142,13 @@ function App() {
   }
   useEffect(() => {
     initialize()
-      .then(() => api('me'))
+      .then((screen) => {
+        if (screen) {
+          setRecovery(screen)
+          return null
+        }
+        return api('me')
+      })
       .then((data) =>
         !cloudMode && !data && !localStorage.getItem('hf.seen') ? api('demo', 'POST') : data,
       )
@@ -254,7 +262,7 @@ function App() {
           {confirmation === 'resent' ? 'A new link was requested. ' : ''}
           Open the newest confirmation email for <b>{email}</b> and select <b>Confirm your email</b>.
           Check spam if needed.
-          <p>Then return here and sign in, even if the link opens an unavailable localhost page.</p>
+          <p>Then return here and sign in.</p>
         </section>
       )}
       {panel === 'signup' && (
@@ -314,6 +322,16 @@ function App() {
       <button className="primary block" disabled={pending}>
         {pending ? 'Please wait…' : panel === 'signup' ? 'Create account' : 'Sign in'}
       </button>
+      {cloudMode && panel !== 'signup' && !user && (
+        <button
+          type="button"
+          className="link block"
+          disabled={pending}
+          onClick={() => setRecovery({ status: 'request', email })}
+        >
+          Forgot password?
+        </button>
+      )}
       {cloudMode && confirmation && (
         <button
           type="button"
@@ -357,6 +375,17 @@ function App() {
         <Logo />
         <p>Opening records…</p>
       </div>
+    )
+  if (recovery)
+    return (
+      <PasswordReset
+        initial={recovery}
+        back={(address) => {
+          setRecovery(null)
+          open('signin')
+          setEmail(address)
+        }}
+      />
     )
   if (!user || !lib)
     return (

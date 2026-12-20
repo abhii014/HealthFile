@@ -1,4 +1,4 @@
-import { createClient, type User } from '@supabase/supabase-js'
+import { createClient, type User, type SupabaseClient } from '@supabase/supabase-js'
 import { fingerprint } from './duplicates'
 import { cleanEntries } from './entries'
 import { localDay, profile, type Doc, type Library, type Member } from './api'
@@ -7,6 +7,7 @@ const table = 'healthfile_records'
 const membersTable = 'healthfile_members'
 const memberFields = 'id,name,relationship'
 const bucket = 'healthfile-originals'
+const site = 'https://gethealthfile.vercel.app/'
 function authFailure(error: { code?: string; message: string; status?: number }): never {
   if (error.code === 'over_email_send_rate_limit' || /email rate limit exceeded/i.test(error.message))
     throw Error(
@@ -57,6 +58,41 @@ function sessionChanged(): never {
 }
 export function connectCloud(config: { url: string; key: string }) {
   const client = createClient(config.url, config.key, { auth: { detectSessionInUrl: false } })
+  // A recovery link must never fall back to a previously signed-in account or load its records.
+  let recovery: SupabaseClient | undefined
+  async function openRecovery() {
+    const fragment = new URLSearchParams(location.hash.slice(1))
+    if (fragment.get('type') !== 'recovery') {
+      const invalid = fragment.has('error') || new URLSearchParams(location.search).has('error')
+      if (invalid || fragment.has('access_token')) history.replaceState(null, '', location.pathname)
+      return invalid ? { status: 'expired' } : null
+    }
+    try {
+      const temporary = createClient(config.url, config.key, {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+          detectSessionInUrl: true,
+          storageKey: 'healthfile-recovery',
+        },
+      })
+      const { error } = await temporary.auth.initialize()
+      if (error) return { status: 'expired' }
+      const { data } = await temporary.auth.getUser()
+      if (!data.user?.email) return { status: 'expired' }
+      recovery = temporary
+      return { status: 'reset', email: data.user.email }
+    } catch {
+      return { status: 'expired' }
+    } finally {
+      history.replaceState(null, '', location.pathname)
+    }
+  }
+  async function closeRecovery() {
+    const current = recovery
+    recovery = undefined
+    await current?.auth.signOut({ scope: 'local' }).catch(() => {})
+  }
   const files = client.storage.from(bucket)
   client.auth.onAuthStateChange((event, session) => {
     if (profile && (event === 'SIGNED_OUT' || (session && session.user.id !== profile))) {
@@ -156,6 +192,40 @@ export function connectCloud(config: { url: string; key: string }) {
   }
   return async function cloudApi(path: string, method: string, body: unknown) {
     const data = body as Record<string, string>
+    if (path === 'recovery-link') return openRecovery()
+    if (path === 'forgot-password' && method === 'POST') {
+      const { error } = await client.auth.resetPasswordForEmail(data.email.trim(), { redirectTo: site })
+      if (error) {
+        if (error.code === 'over_email_send_rate_limit' || error.status === 429)
+          throw Error(
+            'Too many email requests. Check your inbox and spam for the newest link, or try again later.',
+          )
+        if (error.code === 'email_address_not_authorized')
+          throw Error(
+            'This trial can only send reset emails to project team addresses. Contact the HealthFile owner to enable delivery.',
+          )
+        if (error.status === 404 || error.code === 'user_not_found') return
+        throw Error('Could not request a reset email. Please try again later.')
+      }
+      return
+    }
+    if (path === 'cancel-reset') return closeRecovery()
+    if (path === 'reset-password' && method === 'POST') {
+      if (!recovery) return { expired: true }
+      const { error } = await recovery.auth.updateUser({ password: data.password })
+      if (error) {
+        if (error.code === 'same_password')
+          throw Error('Choose a password different from your current one.')
+        if (error.code === 'weak_password') throw Error('Choose a stronger password and try again.')
+        if (error.status === 401 || error.status === 403 || error.code === 'session_not_found') {
+          await closeRecovery()
+          return { expired: true }
+        }
+        throw Error('Could not change the password. Try again or request a new reset link.')
+      }
+      await closeRecovery()
+      return { expired: false }
+    }
     if (path === 'me') {
       const {
         data: { session },
