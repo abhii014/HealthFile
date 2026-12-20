@@ -1,0 +1,5 @@
+project_id = "healthfile"
+
+# Fictional-record trial only. Signup does not prove ownership of the email address.
+[auth.email]
+enable_confirmations = false
