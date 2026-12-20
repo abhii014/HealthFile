@@ -16,6 +16,17 @@ The deployment is managed through [the HealthFile Vercel project](https://vercel
 - To enable direct signup for this test project, open [Supabase sign-in settings](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/providers), allow new signups, disable **Confirm email** and save. Run `pnpm run check:cloud` and check for `Email confirmation required: false`. Both hosted and local cloud builds use this setting.
 - Direct signup lets anyone with the link register an unused address without proving ownership. Use only sample records. Before any real use, verify email ownership, review accounts created during the trial and configure [allowed redirect URLs](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/url-configuration).
 
+## Google sign-in
+
+The cloud sign-in and registration screens show **Continue with Google** when Supabase reports that the provider is enabled. Email and password remain available. Google returns to the browser that started sign-in, where the Supabase SDK completes the PKCE flow. Password recovery remains separate.
+
+1. In [Google Auth Platform](https://console.cloud.google.com/auth/clients), select the HealthFile project and configure the app name and contact email. Use only the basic identity scopes for sign-in.
+2. Create a **Web application** client named **HealthFile Web**. Set the authorized JavaScript origin to `https://gethealthfile.vercel.app` and the authorized redirect URI to `https://kbbygsokcqmsltfrasyc.supabase.co/auth/v1/callback`.
+3. In [HealthFile's Google provider settings](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/providers?provider=Google), enable Google and enter the client ID and secret. Keep the secret in the provider settings. Never put it in the frontend, Git or chat.
+4. Run `pnpm run check:cloud`, reload the hosted sign-in page and test with a fictional-data account. Use the same email to access an existing archive. Supabase handles [identity linking](https://supabase.com/docs/guides/auth/auth-identity-linking). HealthFile only reads records belonging to the signed-in user ID.
+
+Use the deployed URL for this test. A local cloud launch requires its own allowed redirect URL in Supabase. Keep the local SQLite demo separate. See the [Supabase Google guide](https://supabase.com/docs/guides/auth/social-login/auth-google).
+
 ## Forgotten cloud password
 
 Choose **Forgot password?** on the cloud sign-in page, enter the email on the HealthFile account and select **Send reset link**. Open the newest link in that mailbox and enter a new HealthFile password twice. Sign in again after the change. Never share the link. A used or expired link requires a new request. Local SQLite accounts do not use Supabase email.

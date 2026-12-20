@@ -38,7 +38,7 @@ function toDoc({ created_at, document_date, owner_id, ...row }: Row): Doc {
   }
 }
 function toPerson(u: User) {
-  const label = u.user_metadata?.display_name
+  const label = u.user_metadata?.display_name || u.user_metadata?.full_name
   return {
     id: u.id,
     email: u.email || null,
@@ -55,13 +55,42 @@ function sessionChanged(): never {
   throw Error('Your Supabase session changed. Sign in again.')
 }
 export function connectCloud(config: { url: string; key: string }) {
-  const client = createClient(config.url, config.key, { auth: { detectSessionInUrl: false } })
+  const client = createClient(config.url, config.key, {
+    auth: { detectSessionInUrl: false, flowType: 'pkce' },
+  })
+  const googlePending = 'hf.google.pending'
+  const googleError =
+    'Google sign-in did not finish. Try again in the same browser or sign in with email.'
+  async function googleEnabled() {
+    const response = await fetch(config.url + '/auth/v1/settings', {
+      headers: { apikey: config.key },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(6000),
+    })
+    return response.ok && (await response.json()).external?.google === true
+  }
   // A recovery link must never fall back to a previously signed-in account or load its records.
   let recovery: SupabaseClient | undefined
-  async function openRecovery() {
+  async function openCallback() {
     const fragment = new URLSearchParams(location.hash.slice(1))
     if (fragment.get('type') !== 'recovery') {
-      const invalid = fragment.has('error') || new URLSearchParams(location.search).has('error')
+      const query = new URLSearchParams(location.search)
+      const invalid = fragment.has('error') || query.has('error')
+      const code = query.get('code')
+      if (code || invalid) {
+        const google = sessionStorage.getItem(googlePending) === 'yes'
+        sessionStorage.removeItem(googlePending)
+        history.replaceState(null, '', location.pathname)
+        if (google && invalid) throw Error(googleError)
+        if (code && !invalid) {
+          const { data, error } = await client.auth.exchangeCodeForSession(code)
+          if (error || !data.session)
+            throw Error(
+              google ? googleError : 'This sign-in link is no longer valid. Please sign in again.',
+            )
+          return null
+        }
+      }
       if (invalid || fragment.has('access_token')) history.replaceState(null, '', location.pathname)
       return invalid ? { status: 'expired' } : null
     }
@@ -190,9 +219,36 @@ export function connectCloud(config: { url: string; key: string }) {
   }
   return async function cloudApi(path: string, method: string, body: unknown) {
     const data = body as Record<string, string>
-    if (path === 'recovery-link') return openRecovery()
+    if (path === 'auth-callback') return openCallback()
+    if (path === 'google-enabled') return googleEnabled()
+    if (path === 'google-login' && method === 'POST') {
+      sessionStorage.setItem(googlePending, 'yes')
+      try {
+        const { error } = await client.auth.signInWithOAuth({
+          provider: 'google',
+          options: { redirectTo: location.origin + '/', queryParams: { prompt: 'select_account' } },
+        })
+        if (error) throw error
+      } catch {
+        sessionStorage.removeItem(googlePending)
+        throw Error(googleError)
+      }
+      return
+    }
     if (path === 'forgot-password' && method === 'POST') {
-      const { error } = await client.auth.resetPasswordForEmail(data.email.trim(), { redirectTo: site })
+      // Keep password reset links usable across devices and separate from the OAuth flow.
+      const mailClient = createClient(config.url, config.key, {
+        auth: {
+          flowType: 'implicit',
+          persistSession: false,
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+          storageKey: 'healthfile-reset-request',
+        },
+      })
+      const { error } = await mailClient.auth.resetPasswordForEmail(data.email.trim(), {
+        redirectTo: site,
+      })
       if (error) {
         if (error.code === 'over_email_send_rate_limit' || error.status === 429)
           throw Error(

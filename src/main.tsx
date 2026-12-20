@@ -91,6 +91,7 @@ function App() {
   const [confirmation, setConfirmation] = useState<'pending' | 'resent' | null>(null)
   const [email, setEmail] = useState('')
   const [recovery, setRecovery] = useState<PasswordScreen | null>(null)
+  const [googleEnabled, setGoogleEnabled] = useState(false)
   const [cooldown, setCooldown] = useState(0)
   useEffect(() => {
     if (!cooldown) return
@@ -100,6 +101,20 @@ function App() {
   const [name, setName] = useState('')
   const timer = useRef<number>(0)
   const user = lib?.user
+  useEffect(() => {
+    if (!loaded || !cloudMode || user || recovery) return
+    let active = true
+    api('google-enabled')
+      .then((enabled) => {
+        if (active) setGoogleEnabled(enabled)
+      })
+      .catch(() => {
+        if (active) setGoogleEnabled(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [loaded, user, recovery])
   const member = lib?.members.find((m) => m.id === active)
   const rows = lib?.records.filter((r) => (r.member_id || '') === active) || []
   function notify(s: string) {
@@ -252,6 +267,41 @@ function App() {
     <form key={panel === 'signup' ? 'signup' : 'signin'} className="pad authform" onSubmit={auth}>
       {cloudMode && !confirmation && (
         <p className="tip">Use fictional records only. Files are stored in the cloud in Mumbai.</p>
+      )}
+      {cloudMode && googleEnabled && !confirmation && !user && (
+        <>
+          <button
+            type="button"
+            className="google-signin"
+            disabled={pending}
+            onClick={() =>
+              act(async () => {
+                await api('google-login', 'POST')
+              })
+            }
+          >
+            <svg width="20" height="20" viewBox="0 0 18 18" aria-hidden="true">
+              <path
+                fill="#4285F4"
+                d="M17.64 9.205c0-.639-.057-1.252-.164-1.841H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.716v2.258h2.909c1.702-1.567 2.683-3.875 2.683-6.614z"
+              />
+              <path
+                fill="#34A853"
+                d="M9 18c2.43 0 4.467-.806 5.956-2.181l-2.909-2.258c-.806.54-1.837.859-3.047.859-2.344 0-4.328-1.583-5.036-3.71H.957v2.332A9 9 0 0 0 9 18z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.958H.957A9 9 0 0 0 0 9c0 1.452.348 2.827.957 4.042z"
+              />
+              <path
+                fill="#EA4335"
+                d="M9 3.58c1.321 0 2.508.454 3.44 1.346l2.582-2.581C13.463.891 11.426 0 9 0A9 9 0 0 0 .957 4.958L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58z"
+              />
+            </svg>
+            Continue with Google
+          </button>
+          <div className="login-divider">or use email</div>
+        </>
       )}
       {confirmation && (
         <section role="status" className="tip verify">

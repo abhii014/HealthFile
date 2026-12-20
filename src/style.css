@@ -734,6 +734,34 @@ footer {
 .login h2 {
   margin-left: 28px;
 }
+.google-signin {
+  width: 100%;
+  min-height: 46px;
+  background: white;
+  color: #1f1f1f;
+  border: 1px solid #747775;
+  border-radius: 10px;
+  font-weight: 550;
+  gap: 12px;
+}
+.google-signin:hover {
+  background: #f8faff;
+}
+.login-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.login-divider::before,
+.login-divider::after {
+  content: '';
+  height: 1px;
+  flex: 1;
+  background: var(--line);
+}
 .verify {
   overflow-wrap: anywhere;
   margin-top: 0;

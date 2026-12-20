@@ -60,7 +60,7 @@ export async function initialize(): Promise<Recovery | null> {
     cloudMode = true
     const { connectCloud } = await import('./cloud')
     remote = connectCloud(settings.supabase)
-    return remote('recovery-link', 'GET', undefined)
+    return remote('auth-callback', 'GET', undefined)
   }
   return null
 }

@@ -9,6 +9,7 @@ const response = await fetch(url + '/auth/v1/settings', {
 })
 assert.equal(response.status, 200, 'Supabase Auth did not accept the project configuration.')
 const settings = await response.json()
+console.log('Google sign-in enabled:', settings.external?.google === true)
 assert.equal(settings.external?.email, true)
 console.log(
   'Auth available, email sign-in enabled. Email confirmation required:',

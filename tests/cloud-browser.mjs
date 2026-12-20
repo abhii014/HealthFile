@@ -44,6 +44,9 @@ let uploads = 0
 let resetRequests = 0
 let passwordChanges = 0
 let libraryRequests = 0
+let googleEnabled = false
+let googleAttempts = 0
+let googleExchanges = 0
 const scanner = createScanner(
   { url: cloud.url, anonKey: 'public-test', groqKey: 'test-only' },
   async (endpoint, options) => {
@@ -122,6 +125,25 @@ await page.route(cloud.url + '/**', async (route) => {
     path = new URL(req.url()).pathname,
     method = req.method()
   const send = (json) => route.fulfill({ json, headers: { 'access-control-allow-origin': url } })
+  if (path === '/auth/v1/settings') return send({ external: { email: true, google: googleEnabled } })
+  if (path === '/auth/v1/authorize') {
+    const params = new URL(req.url()).searchParams
+    if (
+      params.get('provider') !== 'google' ||
+      params.get('redirect_to') !== url + '/' ||
+      !params.has('code_challenge')
+    )
+      errors.push('Unexpected Google redirect')
+    googleAttempts++
+    const next = googleAttempts === 1 ? '?error=access_denied' : '?code=fictional-code'
+    return route.fulfill({ status: 302, headers: { location: url + '/' + next } })
+  }
+  if (path === '/auth/v1/token' && new URL(req.url()).searchParams.get('grant_type') === 'pkce') {
+    googleExchanges++
+    if (req.postDataJSON().auth_code !== 'fictional-code' || !req.postDataJSON().code_verifier)
+      errors.push('Missing Google authorization exchange')
+    return send({ ...session, user: { ...user, user_metadata: { full_name: 'Demo Tester' } } })
+  }
   if (path === '/functions/v1/scan-document') {
     scans++
     if (scans === 2)
@@ -287,6 +309,7 @@ try {
   await page.getByText('Sign in to HealthFile Cloud').waitFor()
   assert.equal(await page.getByText(/Resend confirmation/).count(), 0)
   await page.screenshot({ path: 'test-results/cloud.png' })
+  assert.equal(await page.getByText('Continue with Google').count(), 0)
   await page.getByLabel('Email', { exact: true }).fill(user.email)
   await click('Forgot password?')
   assert.equal(await page.getByLabel('Email', { exact: true }).inputValue(), user.email)
@@ -529,6 +552,26 @@ try {
   await click('Sign out')
   await click('Sign out', page.getByRole('dialog'))
   await page.getByText('Sign in to HealthFile Cloud').waitFor()
+  googleEnabled = true
+  await page.reload()
+  await page.getByText('Continue with Google').waitFor()
+  await page.screenshot({ path: 'test-results/google-signin.png' })
+  await click('Create a cloud account')
+  await click('Continue with Google')
+  await page.getByText(/Google sign-in did not finish/).waitFor()
+  assert.equal(new URL(page.url()).search, '')
+  assert.equal(googleExchanges, 0)
+  await click('Continue with Google')
+  await page.locator('article').waitFor()
+  assert.equal(googleExchanges, 1)
+  assert.equal(new URL(page.url()).search, '')
+  await page.reload()
+  await page.locator('article').waitFor()
+  assert.equal(googleExchanges, 1)
+  await click('Profile menu')
+  await click('Sign out')
+  await click('Sign out', page.getByRole('dialog'))
+  await page.getByText('Continue with Google').waitFor()
   assert.deepEqual(errors, [])
   console.log('Passed direct signup, login, confirmation fallback and cloud records simulations.')
 } catch (e) {
