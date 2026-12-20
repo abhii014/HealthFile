@@ -1,0 +1,65 @@
+export type Person = { name: string; email: string | null; id: string }
+export type Details = {
+  title: string
+  kind: string
+  doctor: string
+  clinic: string
+  address: string
+  tags: string
+  date: string
+  starred: boolean
+  review: boolean
+}
+export type Doc = Details & {
+  id: string
+  added: string
+  created: number
+  files: { mime: string; angle: number }[]
+}
+export type Library = { user: Person; records: Doc[] }
+export const blank: Details = {
+  title: '',
+  kind: '',
+  doctor: '',
+  clinic: '',
+  address: '',
+  tags: '',
+  date: '',
+  starred: false,
+  review: true,
+}
+export const kinds = ['Prescription', 'Lab report', 'Imaging', 'Other']
+export const titleOf = (d: Details) =>
+  d.title || [d.kind, d.clinic || d.doctor].filter(Boolean).join(' · ') || 'Untitled record'
+export const format = (s: string) =>
+  s
+    ? new Date(s + 'T12:00').toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      })
+    : 'Unknown'
+export const localDay = () => {
+  const n = new Date()
+  return new Date(n.getTime() - n.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+}
+export const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Please try again.')
+export let profile = ''
+export function setProfile(id: string) {
+  profile = id
+}
+export async function api(path: string, method = 'GET', data?: unknown, binary = false) {
+  let response: Response
+  try {
+    response = await fetch('/api/' + path, {
+      method,
+      headers: { 'X-HealthFile': 'trial', 'X-Day': localDay(), 'X-Profile': profile },
+      body: data instanceof FormData ? data : JSON.stringify(data),
+    })
+  } catch {
+    throw Error('Cannot reach HealthFile. Keep this tab open and retry.')
+  }
+  if (response.status === 401) window.dispatchEvent(new Event('signedout'))
+  if (!response.ok) throw Error((await response.json()).error)
+  return binary ? response.blob() : response.json()
+}

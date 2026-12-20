@@ -1,0 +1,131 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { randomUUID } from 'node:crypto'
+import { extract } from '../src/extract.mjs'
+import { samplePDF } from '../samples.mjs'
+import { app } from '../server.mjs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+test('English headings are suggestions with evidence and correct page numbers', () => {
+  const { suggestions } = extract([
+    'Lakeside Medical Centre\nPrescription',
+    'Dr. Alex Stone\nDate: 14 May 2026\n28 Maple Road',
+  ])
+  assert.deepEqual(
+    suggestions.map((s) => s.value),
+    ['Lakeside Medical Centre', 'Prescription', 'Dr. Alex Stone', '2026-05-14', '28 Maple Road'],
+  )
+  assert.equal(suggestions[3].page, 2)
+  assert.equal(suggestions[3].source, 'Date: 14 May 2026')
+})
+test('Ambiguous or conflicting dates stay blank', () => {
+  for (const s of ['03/04/2026', '30/02/2026', '2026-04-05\n2026-04-12', '04/17/2026 and 04/22/2026']) {
+    const result = extract([s])
+    assert(result.ambiguous)
+    assert(!result.suggestions.some((item) => item.key === 'date'))
+  }
+  assert.deepEqual(extract(['DOB: 2024-05-01\nNext visit: 2026-02-03']).suggestions, [])
+})
+test('Unrecognized text and drug amounts do not create filing fields', () => {
+  assert.deepEqual(extract(['', 'Fictional medication 100 mg']).suggestions, [])
+})
+const account = { name: 'Test', email: 'trial@example.test', password: 'fictional-only' }
+async function launch(db) {
+  const server = app(db).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const url = 'http://127.0.0.1:' + server.address().port + '/api/'
+  function client() {
+    let cookie = '',
+      profile = ''
+    return async (path, method = 'GET', data, expected = 200) => {
+      const res = await fetch(url + path, {
+        method,
+        headers: { cookie, 'x-profile': profile, 'x-healthfile': 'trial', 'x-day': '2026-06-18' },
+        body: data instanceof FormData ? data : JSON.stringify(data),
+      })
+      assert.equal(res.status, expected, method + ' ' + path)
+      if (res.headers.get('set-cookie')) cookie = res.headers.get('set-cookie').split(';')[0]
+      if (res.headers.get('content-type').includes('application/json')) {
+        const result = await res.json()
+        if (result?.user) profile = result.user.id
+        return result
+      }
+      return Buffer.from(await res.arrayBuffer())
+    }
+  }
+  return { client, close: () => new Promise((done) => server.close(done)) }
+}
+function form(bytes) {
+  const f = new FormData()
+  f.append('file', new Blob([bytes], { type: 'application/pdf' }), 'fictional.pdf')
+  return f
+}
+const file = await samplePDF({
+  title: 'Fictional report',
+  kind: 'Lab report',
+  doctor: 'Dr. Sam',
+  clinic: 'Example Clinic',
+  address: '1 Lake Road',
+  date: '2026-03-04',
+})
+test('Records and originals stay separate across two test profiles and sign-out', async (t) => {
+  const s = await launch(':memory:')
+  t.after(s.close)
+  const first = s.client(),
+    second = s.client()
+  await first('register', 'POST', account)
+  await second('register', 'POST', { ...account, email: 'second@example.test' })
+  const path = 'records/' + randomUUID()
+  const doc = await first(path, 'POST', form(file))
+  assert.equal(doc.review, true)
+  const updated = await first(path, 'PATCH', { date: '2026-03-04', review: false, doctor: 'Dr. Sam' })
+  assert.equal(updated.added, '2026-06-18')
+  assert.equal(updated.date, '2026-03-04')
+  assert.deepEqual(await first(path + '/0'), file)
+  assert.deepEqual((await second('me')).records, [])
+  await second(path + '/0', 'GET', undefined, 404)
+  await second(path, 'PATCH', { title: 'Change' }, 404)
+  await second(path, 'DELETE', undefined, 404)
+  await first('logout', 'POST')
+  assert.equal(await first('me'), null)
+  await first(path + '/0', 'GET', undefined, 401)
+  await first('login', 'POST', account)
+  await first(path, 'DELETE')
+  await first(path + '/0', 'GET', undefined, 404)
+  assert.deepEqual((await first('me')).records, [])
+})
+test('Upload errors leave the library unchanged and a repeated save creates one record', async (t) => {
+  const s = await launch(':memory:')
+  t.after(s.close)
+  const a = s.client()
+  await a('register', 'POST', account)
+  const path = 'records/' + randomUUID()
+  await a(path, 'POST', form('Invalid document'), 400)
+  assert.equal((await a('me')).records.length, 0)
+  await a(path, 'POST', form(file))
+  await a(path, 'POST', form(file))
+  assert.equal((await a('me')).records.length, 1)
+})
+test('Local database preserves records across restarts and supports removing an account', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'hf-test-'))
+  const db = join(dir, 'test.sqlite')
+  let s = await launch(db)
+  t.after(async () => {
+    await s.close()
+    await rm(dir, { force: true, recursive: true })
+  })
+  const a = s.client()
+  await a('register', 'POST', account)
+  const path = 'records/' + randomUUID()
+  await a(path, 'POST', form(file))
+  await s.close()
+  s = await launch(db)
+  const b = s.client()
+  assert.equal((await b('login', 'POST', account)).records.length, 1)
+  assert.deepEqual(await b(path + '/0'), file)
+  await b('account', 'DELETE')
+  await b('login', 'POST', account, 400)
+})

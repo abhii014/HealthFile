@@ -1,0 +1,718 @@
+import { useState, useEffect, useRef } from 'react'
+import {
+  Camera,
+  Upload,
+  ArrowRight,
+  ArrowLeft,
+  RotateCw,
+  Trash2,
+  Download,
+  ScanText,
+  Check,
+  Minus,
+  Plus,
+  FilePlus2,
+  Pencil,
+  ChevronLeft,
+  ChevronRight,
+  LoaderCircle,
+  X,
+} from 'lucide-react'
+import { api, blank, format, kinds, titleOf, type Doc, type Details, errorText } from './api'
+import { Dialog, Select, StarButton, TypeIcon } from './ui'
+import { readPages, scan, type Page, type Source } from './files'
+
+type Props = {
+  doc?: Doc
+  mode: 'view' | 'edit' | 'add' | 'scan'
+  close: () => void
+  change: (d: Doc) => void
+  remove: (d: Doc) => void
+  notice: (s: string) => void
+}
+type Suggestion = { key: keyof Details; value: string; page: number; source: string }
+const labels = {
+  title: 'Record title',
+  kind: 'Type',
+  doctor: 'Doctor',
+  clinic: 'Clinic or lab',
+  address: 'Address',
+  date: 'Document date',
+  tags: 'Tags',
+  starred: 'Starred',
+  review: 'Needs details',
+}
+const entryKeys = ['title', 'doctor', 'clinic', 'address', 'tags'] as const
+
+function Preview({ page, zoom }: { page: Page; zoom: number }) {
+  const zone = useRef<HTMLDivElement>(null)
+  const [error, setError] = useState(false)
+  useEffect(() => {
+    let active = true
+    const canvas = document.createElement('canvas')
+    setError(false)
+    page
+      .draw(canvas, 1700)
+      .then(() => {
+        if (active) zone.current?.replaceChildren(canvas)
+      })
+      .catch(() => {
+        if (active) setError(true)
+      })
+    return () => {
+      active = false
+    }
+  }, [page])
+  return (
+    <div className="viewport">
+      {error ? (
+        <p>Preview unavailable. Download the original to view it.</p>
+      ) : (
+        <div className="canvas" ref={zone} style={{ width: zoom + '%' }} />
+      )}
+    </div>
+  )
+}
+
+export function RecordDialog({ doc, mode, close, change, remove, notice }: Props) {
+  const [saved, setSaved] = useState(doc)
+  const [d, setD] = useState<Details>(doc || blank)
+  const [editing, setEditing] = useState(mode === 'edit')
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const [id] = useState(() => doc?.id || crypto.randomUUID())
+  const [files, setFiles] = useState<Source[]>([])
+  const [pages, setPages] = useState<Page[]>([])
+  const [pos, setPos] = useState(0)
+  const [zoom, setZoom] = useState(100)
+  const [loading, setLoading] = useState(!!doc)
+  const [confirm, setConfirm] = useState('')
+  const [hints, setHints] = useState<Suggestion[]>([])
+  const [message, setMessage] = useState('')
+  const [scanning, setScanning] = useState('')
+  const controller = useRef<AbortController | null>(null)
+  const camera = useRef<HTMLInputElement>(null)
+  const picker = useRef<HTMLInputElement>(null)
+  const [changed, setChanged] = useState(false)
+  const [retry, setRetry] = useState(0)
+  const [autoRead, setAutoRead] = useState(false)
+  const page = pages[pos]
+  const index = page?.source ?? 0
+  const source = files[index]
+  const pdf = source?.blob.type === 'application/pdf'
+  const url = 'records/' + id
+  useEffect(() => {
+    if (!doc) return
+    let active = true
+    setLoading(true)
+    setError('')
+    Promise.all(
+      doc.files.map(async (file, i) => ({
+        blob: await api(url + '/' + i, 'GET', undefined, true),
+        angle: file.angle,
+      })),
+    )
+      .then((data) => {
+        if (active) setFiles(data)
+      })
+      .catch((e) => {
+        if (active) {
+          setError(errorText(e))
+          setLoading(false)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [retry])
+  useEffect(() => {
+    if (!files.length) {
+      setPages([])
+      return
+    }
+    let active = true
+    let cleanup: (() => void) | undefined
+    setPages([])
+    setLoading(true)
+    readPages(files)
+      .then((result) => {
+        if (!active) return result.close()
+        cleanup = result.close
+        setPages(result.pages)
+        setLoading(false)
+      })
+      .catch(() => {
+        if (active) {
+          setLoading(false)
+          setError('Preview failed. Use a readable image or an unlocked PDF with up to 40 pages.')
+        }
+      })
+    return () => {
+      active = false
+      cleanup?.()
+    }
+  }, [files])
+  useEffect(() => () => controller.current?.abort(), [])
+  useEffect(() => {
+    if (autoRead && pages.length) {
+      setAutoRead(false)
+      void read()
+    }
+  }, [autoRead, pages])
+  function sample() {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1120
+    canvas.height = 1250
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, 1120, 1250)
+    ctx.fillStyle = '#265ad4'
+    ctx.fillRect(0, 0, 1120, 16)
+    ctx.font = 'bold 54px Arial'
+    ctx.fillText('Garden Family Clinic', 72, 140)
+    ctx.fillStyle = '#132b48'
+    ctx.font = '38px Arial'
+    ctx.fillText('Address: 28 Maple Road, Fairview', 72, 222)
+    ctx.fillText('Dr. Julia Smith', 72, 306)
+    ctx.fillStyle = '#cbd8ed'
+    ctx.fillRect(72, 371, 976, 3)
+    ctx.fillStyle = '#265ad4'
+    ctx.font = 'bold 46px Arial'
+    ctx.fillText('Prescription', 72, 491)
+    ctx.fillStyle = '#132b48'
+    ctx.font = '38px Arial'
+    ctx.fillText('Date: 2026-05-14', 72, 594)
+    ctx.fillText('Patient: Alex Morgan', 72, 678)
+    ctx.fillText('Routine consultation', 72, 818)
+    ctx.fillStyle = '#536789'
+    ctx.font = '32px Arial'
+    ctx.fillText('FICTIONAL SAMPLE ONLY', 72, 1120)
+    canvas.toBlob((blob) => {
+      if (blob) {
+        updateFiles([{ blob, angle: 0 }])
+        setAutoRead(true)
+      }
+    })
+  }
+  function resetScan() {
+    controller.current?.abort()
+    setScanning('')
+    setHints([])
+    setMessage('')
+  }
+  function updateFiles(next: Source[], i = 0) {
+    resetScan()
+    setError('')
+    setZoom(100)
+    setFiles(next)
+    setPos(Math.max(0, i))
+  }
+  function choose(list: FileList | null) {
+    if (!list?.length) return
+    const next = files.concat(Array.from(list, (blob) => ({ blob, angle: 0 })))
+    if (
+      next.some(
+        (f) => !['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(f.blob.type),
+      )
+    )
+      return setError('Choose a JPEG, PNG, WebP or PDF.')
+    if (next.some((f) => f.blob.type === 'application/pdf') && next.length > 1)
+      return setError('Use one PDF or a group of photos per record.')
+    if (next.length > 10 || next.reduce((total, f) => total + f.blob.size, 0) > 15 * 1024 * 1024)
+      return setError('Select up to 10 photos or one PDF, up to 15 MB total.')
+    updateFiles(next, files.length)
+  }
+  function move(direction: number) {
+    const next = [...files]
+    next.splice(index + direction, 0, ...next.splice(index, 1))
+    updateFiles(next, index + direction)
+  }
+  function setDetail(key: keyof Details, value: string) {
+    setChanged(true)
+    setD((old) => ({ ...old, [key]: value }))
+    setHints((h) => h.filter((s) => s.key !== key))
+  }
+  async function read() {
+    resetScan()
+    const ctrl = new AbortController()
+    controller.current = ctrl
+    setEditing(true)
+    try {
+      const result = await scan(pages, setScanning, ctrl.signal)
+      if (ctrl.signal.aborted) return
+      const pending = (result.suggestions as Suggestion[]).filter((h) => !d[h.key])
+      setHints(pending)
+      setMessage(
+        result.ambiguous
+          ? 'Check the date manually. Multiple or ambiguous dates found.'
+          : pending.length
+            ? ''
+            : 'No additional fields found. You can type them below.',
+      )
+    } catch {
+      if (!ctrl.signal.aborted)
+        setMessage('Text recognition failed. You can still enter details manually.')
+    } finally {
+      if (!ctrl.signal.aborted) setScanning('')
+    }
+  }
+  async function save(details: boolean) {
+    setBusy('Saving…')
+    setError('')
+    try {
+      let row = saved
+      if (!row) {
+        const form = new FormData()
+        files.forEach((f) => {
+          form.append('file', f.blob)
+          form.append('angle', String(f.angle))
+        })
+        row = (await api(url, 'POST', form)) as Doc
+        change(row)
+        setSaved(row)
+      }
+      if (details) {
+        row = (await api(url, 'PATCH', { ...d, review: false })) as Doc
+        change(row)
+        setD(row)
+        setSaved(row)
+      }
+      resetScan()
+      setChanged(false)
+      setEditing(false)
+      notice(details ? 'Details saved' : 'Saved to your local profile')
+    } catch (e) {
+      setError(errorText(e) + ' Retry before closing this window.')
+    } finally {
+      setBusy('')
+    }
+  }
+  async function toggle() {
+    if (!saved) return
+    try {
+      const next = await api(url, 'PATCH', { starred: !saved.starred })
+      change(next)
+      setSaved(next)
+      setD({ ...d, starred: next.starred })
+    } catch (e) {
+      setError(errorText(e))
+    }
+  }
+  function download() {
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(source.blob)
+    link.download =
+      'HealthFile-' + id.slice(0, 8) + '-' + (index + 1) + '.' + source.blob.type.split('/')[1]
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000)
+    setConfirm('')
+  }
+  const buttons = (
+    <>
+      <button
+        className={mode === 'scan' ? 'primary' : 'secondary'}
+        onClick={() => camera.current?.click()}
+      >
+        <Camera /> Take photo
+      </button>
+      <button
+        className={mode === 'scan' ? 'secondary' : 'primary'}
+        onClick={() => picker.current?.click()}
+      >
+        <Upload /> Choose files
+      </button>
+    </>
+  )
+  return (
+    <Dialog
+      title={
+        saved
+          ? editing
+            ? 'Review details'
+            : 'Record details'
+          : mode === 'scan'
+            ? 'Scan document'
+            : 'Add record'
+      }
+      wide={files.length > 0 || !!saved}
+      lock={!!busy}
+      close={() =>
+        confirm ? setConfirm('') : changed || (!saved && files.length) ? setConfirm('discard') : close()
+      }
+    >
+      <input
+        type="file"
+        hidden
+        accept="image/jpeg,image/png,image/webp"
+        capture="environment"
+        ref={camera}
+        onChange={(e) => {
+          choose(e.target.files)
+          e.target.value = ''
+        }}
+      />
+      <input
+        type="file"
+        hidden
+        multiple
+        accept="image/jpeg,image/png,image/webp,application/pdf"
+        ref={picker}
+        onChange={(e) => {
+          choose(e.target.files)
+          e.target.value = ''
+        }}
+      />
+      {error && (
+        <div role="alert" className="error">
+          {error} {doc && !files.length && <button onClick={() => setRetry(retry + 1)}>Retry</button>}
+        </div>
+      )}
+      {confirm ? (
+        <section className="pad">
+          <h3>
+            {confirm === 'download'
+              ? 'Download original?'
+              : confirm === 'delete'
+                ? 'Delete this record?'
+                : 'Discard unsaved changes?'}
+          </h3>
+          <p>
+            {confirm === 'download'
+              ? 'A copy of ' +
+                (pdf ? 'the entire PDF' : 'image ' + (index + 1)) +
+                ' will leave HealthFile and be saved on this device.'
+              : confirm === 'delete'
+                ? 'The original files and all details will be removed from your local account. This cannot be undone.'
+                : 'Your unsaved changes will be lost.'}
+          </p>
+          <div className="actions">
+            <button className="secondary" onClick={() => setConfirm('')}>
+              Cancel
+            </button>
+            <button
+              className={confirm === 'download' ? 'primary' : 'danger'}
+              onClick={() => {
+                if (confirm === 'download') download()
+                else if (confirm === 'delete' && saved) {
+                  setConfirm('')
+                  remove(saved)
+                } else close()
+              }}
+            >
+              {confirm === 'download'
+                ? 'Download'
+                : confirm === 'delete'
+                  ? 'Delete permanently'
+                  : 'Discard'}
+            </button>
+          </div>
+        </section>
+      ) : !files.length && !saved ? (
+        <section className="pad">
+          <div
+            className="drop"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault()
+              choose(e.dataTransfer.files)
+            }}
+          >
+            {mode === 'scan' ? <ScanText size={42} /> : <FilePlus2 size={42} />}
+            <h3>{mode === 'scan' ? 'Capture a printed document' : 'Choose your document'}</h3>
+            <p>
+              Drop one PDF or up to 10 photos here.
+              <br />
+              JPEG, PNG or WebP · 15 MB total
+            </p>
+            <div className="actions">{buttons}</div>
+          </div>
+          <button className="link block" onClick={sample}>
+            <ScanText />
+            Try a sample scan
+          </button>
+          <p className="hint">
+            Use fictional records only. Files are stored on this computer. After choosing a file, select
+            Read text to get suggestions.
+          </p>
+        </section>
+      ) : (
+        <div className="split">
+          <section className="viewer">
+            <div className="tools">
+              <button
+                className="icon"
+                aria-label="Previous page"
+                disabled={!pos}
+                onClick={() => setPos(pos - 1)}
+              >
+                <ChevronLeft />
+              </button>
+              <span>{pages.length ? pos + 1 + ' / ' + pages.length : '—'}</span>
+              <button
+                className="icon"
+                aria-label="Next page"
+                disabled={pos >= pages.length - 1}
+                onClick={() => setPos(pos + 1)}
+              >
+                <ChevronRight />
+              </button>
+              <span className="grow" />
+              <button
+                className="icon"
+                aria-label="Zoom out"
+                disabled={zoom <= 50}
+                onClick={() => setZoom(zoom - 25)}
+              >
+                <Minus />
+              </button>
+              <span>{zoom}%</span>
+              <button
+                className="icon"
+                aria-label="Zoom in"
+                disabled={zoom >= 275}
+                onClick={() => setZoom(zoom + 25)}
+              >
+                <Plus />
+              </button>
+              {saved && (
+                <button
+                  className="icon"
+                  aria-label="Download original"
+                  disabled={!source}
+                  onClick={() => setConfirm('download')}
+                >
+                  <Download />
+                </button>
+              )}
+            </div>
+            {page ? (
+              <Preview page={page} zoom={zoom} />
+            ) : (
+              <p className="pad">{loading ? 'Loading preview…' : 'No preview available'}</p>
+            )}
+            {!saved && (
+              <div className="tools bottom">
+                {!pdf && (
+                  <>
+                    <button
+                      className="icon"
+                      title="Move earlier"
+                      disabled={!index || loading}
+                      onClick={() => move(-1)}
+                    >
+                      <ArrowLeft />
+                    </button>
+                    <button
+                      className="icon"
+                      title="Move later"
+                      disabled={index === files.length - 1 || loading}
+                      onClick={() => move(1)}
+                    >
+                      <ArrowRight />
+                    </button>
+                  </>
+                )}
+                <button
+                  className="icon"
+                  title="Rotate"
+                  disabled={loading}
+                  onClick={() =>
+                    updateFiles(
+                      files.map((f, i) => (i === index ? { ...f, angle: (f.angle + 90) % 360 } : f)),
+                      pos,
+                    )
+                  }
+                >
+                  <RotateCw />
+                </button>
+                <button
+                  className="icon"
+                  title="Remove file"
+                  onClick={() => updateFiles(files.filter((_, i) => i !== index))}
+                >
+                  <Trash2 />
+                </button>
+                {!pdf && (
+                  <>
+                    <span className="grow" />
+                    <button className="link" onClick={() => picker.current?.click()}>
+                      + Page
+                    </button>
+                    <button
+                      className="icon"
+                      title="Take another photo"
+                      onClick={() => camera.current?.click()}
+                    >
+                      <Camera />
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </section>
+          <section className="side">
+            {!editing && saved ? (
+              <>
+                <div className="row">
+                  <TypeIcon kind={saved.kind} />
+                  <div className="grow">
+                    <h3>{titleOf(saved)}</h3>
+                    <small>{saved.kind || 'Unclassified'}</small>
+                  </div>
+                  <StarButton active={saved.starred} toggle={toggle} />
+                </div>
+                {saved.review && <p className="tip">Saved. You can fill in the details now or later.</p>}
+                <dl>
+                  {(['doctor', 'clinic', 'address', 'date', 'tags'] as const).map((k) => (
+                    <div key={k}>
+                      <dt>{labels[k]}</dt>
+                      <dd>{k === 'date' ? format(saved[k]) : saved[k] || '—'}</dd>
+                    </div>
+                  ))}
+                  <div>
+                    <dt>Date added</dt>
+                    <dd>{format(saved.added)}</dd>
+                  </div>
+                </dl>
+                <button className="primary block" onClick={() => setEditing(true)}>
+                  <Pencil />
+                  {saved.review ? 'Review details' : 'Edit details'}
+                </button>
+                <button className="link red block" onClick={() => setConfirm('delete')}>
+                  <Trash2 />
+                  Delete record
+                </button>
+              </>
+            ) : !editing ? (
+              <>
+                <h3>Save your original</h3>
+                <p>Save now and add the details later, or use text recognition to help fill them in.</p>
+                <button
+                  disabled={!!busy || !pages.length}
+                  className="primary block"
+                  onClick={() => save(false)}
+                >
+                  <Check />
+                  {busy || 'Save now'}
+                </button>
+                <button disabled={!pages.length || !!busy} className="secondary block" onClick={read}>
+                  <ScanText /> Read text
+                </button>
+                <button className="link block" onClick={() => setEditing(true)}>
+                  Enter details manually
+                </button>
+                <p className="hint">
+                  English text recognition runs on this device. Check every suggestion against the page.
+                </p>
+              </>
+            ) : (
+              <>
+                {scanning ? (
+                  <button className="secondary block" onClick={resetScan}>
+                    <LoaderCircle className="spin" />
+                    {scanning} Stop
+                  </button>
+                ) : (
+                  <button className="secondary block" disabled={!pages.length || !!busy} onClick={read}>
+                    <ScanText />
+                    Read text
+                  </button>
+                )}
+                {message && (
+                  <p role="status" className="tip">
+                    {message}
+                  </p>
+                )}
+                {!!hints.length && (
+                  <div className="suggestions">
+                    <strong>Check each suggestion</strong>
+                    {hints.map((h) => (
+                      <div key={h.key}>
+                        <button className="evidence" onClick={() => setPos(h.page - 1)}>
+                          <small>
+                            {labels[h.key]} · Page {h.page}
+                          </small>
+                          <b>{h.value}</b>
+                          <small>{h.source}</small>
+                        </button>
+                        <button
+                          className="icon"
+                          aria-label={'Accept ' + labels[h.key]}
+                          onClick={() => {
+                            if (!d[h.key]) setDetail(h.key, h.value)
+                          }}
+                        >
+                          <Check />
+                        </button>
+                        <button
+                          className="icon"
+                          aria-label={'Dismiss ' + labels[h.key]}
+                          onClick={() => setHints(hints.filter((x) => x !== h))}
+                        >
+                          <X />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <fieldset disabled={!!busy || !!scanning}>
+                  {entryKeys.map((k) => (
+                    <div key={k}>
+                      <label>
+                        {labels[k]}
+                        <input
+                          maxLength={160}
+                          placeholder={k === 'tags' ? 'e.g. Annual, follow-up' : 'Optional'}
+                          value={d[k]}
+                          onChange={(e) => setDetail(k, e.target.value)}
+                        />
+                      </label>
+                      {k === 'title' && (
+                        <>
+                          <Select
+                            label="Type"
+                            options={kinds}
+                            defaultText="Unclassified"
+                            value={d.kind}
+                            onChange={(v) => setDetail('kind', v)}
+                          />
+                          <label>
+                            Document date
+                            <input
+                              type="date"
+                              value={d.date}
+                              onChange={(e) => setDetail('date', e.target.value)}
+                            />
+                          </label>
+                        </>
+                      )}
+                    </div>
+                  ))}
+                  <button
+                    className="primary block"
+                    disabled={!saved && !pages.length}
+                    onClick={() => save(true)}
+                  >
+                    <Check />
+                    {busy || 'Save details'}
+                  </button>
+                  <button
+                    className="link block"
+                    onClick={() => {
+                      resetScan()
+                      setD(saved || blank)
+                      setChanged(false)
+                      setEditing(false)
+                    }}
+                  >
+                    Cancel edits
+                  </button>
+                </fieldset>
+              </>
+            )}
+          </section>
+        </div>
+      )}
+    </Dialog>
+  )
+}

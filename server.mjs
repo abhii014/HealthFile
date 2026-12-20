@@ -1,0 +1,298 @@
+import { createServer } from 'node:http'
+import { DatabaseSync } from 'node:sqlite'
+import { mkdirSync, readFileSync, existsSync } from 'node:fs'
+import { extname, resolve } from 'node:path'
+import { randomBytes, randomUUID, scrypt, timingSafeEqual, createHash } from 'node:crypto'
+import { promisify } from 'node:util'
+import { fileURLToPath } from 'node:url'
+import { samples, kinds } from './samples.mjs'
+
+const hashPassword = promisify(scrypt)
+const root = fileURLToPath(new URL('.', import.meta.url))
+const dist = resolve(root, 'dist')
+const data = resolve(root, '.healthfile')
+const types = {
+  '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
+  '.html': 'text/html',
+  '.woff2': 'font/woff2',
+  '.css': 'text/css',
+  '.svg': 'image/svg+xml',
+  '.gz': 'application/gzip',
+  '.wasm': 'application/wasm',
+}
+const fail = (message, status = 400) => {
+  throw Object.assign(new Error(message), { status })
+}
+const digest = (s) => createHash('sha256').update(s).digest('hex')
+const text = (v, n = 160) => (typeof v === 'string' ? v.trim().slice(0, n) : '')
+const validDate = (s) =>
+  /^\d{4}-\d\d-\d\d$/.test(s) &&
+  Number.isFinite(Date.parse(s)) &&
+  new Date(s).toISOString().startsWith(s)
+function clean(raw) {
+  const d = {}
+  for (const key of ['title', 'doctor', 'address', 'clinic', 'tags', 'date']) d[key] = text(raw?.[key])
+  if (d.date && !validDate(d.date)) fail('Choose a valid document date.')
+  if (raw?.kind && !kinds.includes(raw.kind)) fail('Choose a supported document type.')
+  return { ...d, kind: raw?.kind || '', starred: raw?.starred === true, review: raw?.review !== false }
+}
+async function body(req, limit) {
+  const chunks = []
+  let size = 0
+  for await (const chunk of req) {
+    size += chunk.length
+    if (size > limit) fail('Choose files under 15 MB in total.', 413)
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks)
+}
+async function json(req) {
+  try {
+    return JSON.parse((await body(req, 8192)).toString()) ?? {}
+  } catch {
+    fail('Invalid request.')
+  }
+}
+function detect(buf) {
+  if (buf.subarray(0, 5).toString() === '%PDF-') return 'application/pdf'
+  if (buf.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') return 'image/png'
+  if (buf.subarray(0, 3).toString('hex') === 'ffd8ff') return 'image/jpeg'
+  if (buf.subarray(0, 4).toString() === 'RIFF' && buf.subarray(8, 12).toString() === 'WEBP')
+    return 'image/webp'
+  fail('Choose a PDF, JPEG, PNG or WebP file.')
+}
+const parseRecord = (row) => ({
+  id: row.id,
+  added: row.added,
+  created: row.created,
+  files: JSON.parse(row.files),
+  ...JSON.parse(row.details),
+})
+export function app(database) {
+  if (!database) mkdirSync(data, { recursive: true })
+  const db = new DatabaseSync(database || resolve(data, 'trial.sqlite'))
+  db.exec(
+    'PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;' +
+      'CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,name TEXT,email TEXT UNIQUE,salt TEXT,password BLOB);' +
+      'CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,owner TEXT REFERENCES users ON DELETE CASCADE,expires INTEGER);' +
+      'CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY,owner TEXT REFERENCES users ON DELETE CASCADE,added TEXT,created INTEGER,details TEXT,files TEXT);' +
+      'CREATE TABLE IF NOT EXISTS originals(record TEXT REFERENCES records ON DELETE CASCADE,idx INTEGER,content BLOB,PRIMARY KEY(record,idx));',
+  )
+  const run = (sql, ...args) => db.prepare(sql).run(...args)
+  const get = (sql, ...args) => db.prepare(sql).get(...args)
+  function clearExpired() {
+    run('DELETE FROM sessions WHERE expires<=?', Date.now())
+    run(
+      'DELETE FROM users WHERE email IS NULL AND NOT EXISTS (SELECT 1 FROM sessions WHERE owner=users.id)',
+    )
+  }
+  clearExpired()
+  function transaction(work) {
+    db.exec('BEGIN')
+    try {
+      work()
+      db.exec('COMMIT')
+    } catch (e) {
+      db.exec('ROLLBACK')
+      throw e
+    }
+  }
+  function insert(id, owner, added, d, files) {
+    run(
+      'INSERT INTO records VALUES(?,?,?,?,?,?)',
+      id,
+      owner,
+      added,
+      Date.now(),
+      JSON.stringify(d),
+      JSON.stringify(files.map(({ mime, angle }) => ({ mime, angle }))),
+    )
+    files.forEach((file, i) => run('INSERT INTO originals VALUES(?,?,?)', id, i, file.bytes))
+  }
+  const record = (id, user) =>
+    parseRecord(
+      get('SELECT * FROM records WHERE id=? AND owner=?', id, user) || fail('Record unavailable.', 404),
+    )
+  const server = createServer(async (req, res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    )
+    const send = (obj, status = 200) => {
+      res.writeHead(status, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(obj))
+    }
+    try {
+      const port = server.address().port
+      const host = req.headers.host
+      if (!['127.0.0.1:' + port, 'localhost:' + port].includes(host))
+        fail('Use the local HealthFile address.', 403)
+      if (req.headers.origin && req.headers.origin !== 'http://' + host)
+        fail('Open HealthFile directly.', 403)
+      const path = new URL(req.url, 'http://' + host).pathname
+      const method = req.method
+      if (!path.startsWith('/api/')) {
+        const file = path === '/' ? '/index.html' : path
+        if (
+          method !== 'GET' ||
+          !/^\/[a-zA-Z0-9._/-]+$/.test(file) ||
+          file.includes('..') ||
+          !types[extname(file)]
+        )
+          fail('Not found', 404)
+        const full = resolve(dist, '.' + file)
+        if (!existsSync(full)) fail('Not found', 404)
+        res.setHeader('Content-Type', types[extname(file)])
+        return res.end(readFileSync(full))
+      }
+      if (req.headers['x-healthfile'] !== 'trial') fail('Use the HealthFile app.', 403)
+      const cookie = req.headers.cookie?.match(/(?:^|; *)hf=([a-f0-9]{64})/)?.[1] || ''
+      const token = digest(cookie)
+      const user = get(
+        'SELECT users.id,name,email FROM sessions JOIN users ON users.id=sessions.owner WHERE token=? AND expires>?',
+        token,
+        Date.now(),
+      )
+      const today = validDate(req.headers['x-day'])
+        ? req.headers['x-day']
+        : new Date().toISOString().slice(0, 10)
+      function state(u) {
+        return {
+          user: u,
+          records: db
+            .prepare('SELECT * FROM records WHERE owner=? ORDER BY created DESC')
+            .all(u.id)
+            .map(parseRecord),
+        }
+      }
+      function login(u) {
+        const key = randomBytes(32).toString('hex')
+        run('DELETE FROM sessions WHERE token=?', token)
+        run('INSERT INTO sessions VALUES(?,?,?)', digest(key), u.id, Date.now() + 86400000 * 7)
+        clearExpired()
+        res.setHeader(
+          'Set-Cookie',
+          'hf=' + key + '; Path=/api; HttpOnly; SameSite=Strict; Max-Age=604800',
+        )
+        send(state(u))
+      }
+      if (path === '/api/me' && method === 'GET') return send(user ? state(user) : null)
+      if (path === '/api/health' && method === 'GET') return send({ app: 'HealthFile', trial: true })
+      if (path === '/api/demo' && method === 'POST') {
+        if (user) return send(state(user))
+        const id = randomUUID(),
+          name = 'Alex Morgan'
+        const examples = await samples(today)
+        transaction(() => {
+          run('INSERT INTO users(id,name) VALUES(?,?)', id, name)
+          for (const { d, file, added } of examples)
+            insert(randomUUID(), id, added, d, [{ bytes: file, mime: 'application/pdf', angle: 0 }])
+        })
+        return login({ id, name, email: null })
+      }
+      if (['/api/register', '/api/login'].includes(path) && method === 'POST') {
+        const raw = await json(req),
+          email = text(raw.email).toLowerCase(),
+          name = text(raw.name, 50)
+        if (
+          !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ||
+          typeof raw.password !== 'string' ||
+          raw.password.length < 10 ||
+          raw.password.length > 150
+        )
+          fail('Enter a valid email and a password with 10–150 characters.')
+        if (path === '/api/register') {
+          if (!name) fail('Enter a display name.')
+          const id = randomUUID(),
+            salt = randomBytes(16).toString('hex')
+          const hash = await hashPassword(raw.password, salt, 64)
+          if (get('SELECT id FROM users WHERE email=?', email))
+            fail('That email is already registered. Try signing in.')
+          run('INSERT INTO users VALUES(?,?,?,?,?)', id, name, email, salt, hash)
+          return login({ id, name, email })
+        }
+        const u = get('SELECT * FROM users WHERE email=?', email)
+        const hash = await hashPassword(raw.password, u?.salt || 'unknown', 64)
+        if (!u || !timingSafeEqual(hash, u.password)) fail('Email or password did not match.')
+        return login({ id: u.id, name: u.name, email: u.email })
+      }
+      if (!user || user.id !== req.headers['x-profile'])
+        fail('Your profile changed. Please sign in again.', 401)
+      const uid = user.id
+      if (
+        (path === '/api/logout' && method === 'POST') ||
+        (path === '/api/account' && method === 'DELETE')
+      ) {
+        if (!user.email || method === 'DELETE') run('DELETE FROM users WHERE id=?', uid)
+        else run('DELETE FROM sessions WHERE token=?', token)
+        res.setHeader('Set-Cookie', 'hf=; Path=/api; HttpOnly; SameSite=Strict; Max-Age=0')
+        return send(null)
+      }
+      if (path === '/api/account' && method === 'PATCH') {
+        const name = text((await json(req)).name, 50)
+        if (!name) fail('Enter a display name.')
+        run('UPDATE users SET name=? WHERE id=?', name, uid)
+        return send({ ...user, name })
+      }
+      const match = path.match(/^\/api\/records\/([a-f0-9-]{36})(?:\/(\d+))?$/)
+      if (!match) fail('Not found', 404)
+      const [, id, idx] = match
+      if (method === 'POST' && idx === undefined) {
+        const bytes = await body(req, 15 * 1024 * 1024 + 65536)
+        const data = await new Response(bytes, {
+          headers: { 'content-type': req.headers['content-type'] },
+        })
+          .formData()
+          .catch(() => fail('Could not receive files.'))
+        const entries = data.getAll('file')
+        if (!entries.length || entries.length > 10) fail('Choose 1–10 files.')
+        const files = []
+        for (const [i, file] of entries.entries()) {
+          if (typeof file === 'string' || !file.size) fail('File is empty.')
+          const bytes = Buffer.from(await file.arrayBuffer())
+          const angle = Number(data.getAll('angle')[i] || 0)
+          if (![0, 90, 180, 270].includes(angle)) fail('Check rotation.')
+          files.push({ bytes, mime: detect(bytes), angle })
+        }
+        if (files.some((f) => f.mime === 'application/pdf') && files.length > 1)
+          fail('Upload one PDF at a time.')
+        if (!get('SELECT id FROM records WHERE id=? AND owner=?', id, uid)) {
+          transaction(() => insert(id, uid, today, clean({}), files))
+        }
+        return send(record(id, uid))
+      }
+      const doc = record(id, uid)
+      if (method === 'GET' && idx !== undefined && doc.files[+idx]) {
+        const original = get('SELECT content FROM originals WHERE record=? AND idx=?', id, +idx)
+        res.setHeader('Content-Type', doc.files[+idx].mime)
+        res.setHeader('Content-Disposition', 'attachment')
+        return res.end(original.content)
+      }
+      if (method === 'PATCH') {
+        const d = clean({ ...doc, ...(await json(req)) })
+        run('UPDATE records SET details=? WHERE id=? AND owner=?', JSON.stringify(d), id, uid)
+        return send(record(id, uid))
+      }
+      if (method === 'DELETE') {
+        run('DELETE FROM records WHERE id=? AND owner=?', id, uid)
+        return send(null)
+      }
+      fail('Not found', 404)
+    } catch (e) {
+      send(
+        { error: e.status ? e.message : 'Could not complete the operation. Please retry.' },
+        e.status || 500,
+      )
+    }
+  })
+  server.on('close', () => db.close())
+  return server
+}
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const port = Number(process.env.PORT || 4173)
+  app().listen(port, '127.0.0.1', () => console.log('HealthFile trial · http://127.0.0.1:' + port))
+}

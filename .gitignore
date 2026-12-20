@@ -1,4 +1,6 @@
 # Local credentials and configuration
+.healthfile/
+test-results/
 .env
 .env.*
 !.env.example

@@ -1,0 +1,748 @@
+import { useEffect, useState, useRef, type FormEvent } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  Files,
+  Star,
+  Inbox,
+  Search,
+  Plus,
+  ScanLine,
+  ChevronDown,
+  SlidersHorizontal,
+  ArrowDownUp,
+  LayoutGrid,
+  List,
+  Ellipsis,
+  LogOut,
+  UserRound,
+  UserPlus,
+  Trash2,
+  Pencil,
+  X,
+  ChevronRight,
+  ShieldCheck,
+  FolderOpen,
+  CalendarDays,
+  Check,
+  ArrowLeft,
+} from 'lucide-react'
+import { Dialog, Logo, Select, StarButton, TypeIcon } from './ui'
+import { RecordDialog } from './Record'
+import { api, setProfile, format, titleOf, kinds, type Doc, type Library, errorText } from './api'
+import './style.css'
+
+const tabs = ['My records', 'Starred', 'Needs details']
+const sorts = ['Date added', 'Document date', 'Title A–Z']
+const clearFilters = { kind: '', from: '', to: '', by: 'Document date' }
+type Panel =
+  | 'account'
+  | 'filters'
+  | 'add'
+  | 'scan'
+  | 'view'
+  | 'edit'
+  | 'delete'
+  | 'erase'
+  | 'signout'
+  | 'signup'
+  | 'signin'
+  | ''
+function App() {
+  const [lib, setLib] = useState<Library | null>(null)
+  const [loaded, setLoaded] = useState(false)
+  const [tab, setTab] = useState(0)
+  const [search, setSearch] = useState('')
+  const [filters, setFilters] = useState(clearFilters)
+  const [draft, setDraft] = useState(clearFilters)
+  const [sort, setSort] = useState(sorts[0])
+  const [limit, setLimit] = useState(10)
+  const [grid, setGrid] = useState(false)
+  const [menu, setMenu] = useState('')
+  const [panel, setPanel] = useState<Panel>('')
+  const [selected, setSelected] = useState<Doc>()
+  const [toast, setToast] = useState('')
+  const [error, setError] = useState('')
+  const [pending, setPending] = useState(false)
+  const [name, setName] = useState('')
+  const timer = useRef<number>(0)
+  const user = lib?.user,
+    rows = lib?.records || []
+  function notify(s: string) {
+    setToast(s)
+    clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => setToast(''), 3200)
+  }
+  function open(value: Panel, doc?: Doc) {
+    setMenu('')
+    setError('')
+    setSelected(doc)
+    setPanel(value)
+  }
+  function reset() {
+    setSearch('')
+    setTab(0)
+    setLimit(10)
+    setFilters(clearFilters)
+    setSort(sorts[0])
+  }
+  function enter(data: Library | null) {
+    setProfile(data?.user.id || '')
+    setLib(data)
+    setLoaded(true)
+    setName(data?.user.name || '')
+    open('')
+    reset()
+    if (data) localStorage.setItem('hf.seen', '1')
+  }
+  useEffect(() => {
+    api('me')
+      .then((data) => (!data && !localStorage.getItem('hf.seen') ? api('demo', 'POST') : data))
+      .then(enter)
+      .catch((e) => {
+        setLoaded(true)
+        setError(errorText(e))
+      })
+    function exit() {
+      enter(null)
+      notify('Your profile changed or expired. Sign in again.')
+    }
+    function sync(e: StorageEvent) {
+      if (e.key === 'hf.session') location.reload()
+    }
+    function outside(e: PointerEvent) {
+      if (!(e.target as Element).closest('.pop')) setMenu('')
+    }
+    function esc(e: KeyboardEvent) {
+      if (e.key === 'Escape') setMenu('')
+    }
+    window.addEventListener('signedout', exit)
+    window.addEventListener('storage', sync)
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('keydown', esc)
+    return () => {
+      window.removeEventListener('signedout', exit)
+      window.removeEventListener('storage', sync)
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('keydown', esc)
+    }
+  }, [])
+  function toggle(key: string) {
+    setMenu(menu === key ? '' : key)
+  }
+  async function act(task: () => Promise<void>) {
+    if (pending) return
+    setPending(true)
+    setError('')
+    try {
+      await task()
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setPending(false)
+    }
+  }
+  function update(d: Doc) {
+    setLib((l) => (l ? { ...l, records: [d, ...l.records.filter((r) => r.id !== d.id)] } : null))
+    if (!rows.some((r) => r.id === d.id)) reset()
+  }
+  function remove(d: Doc) {
+    void act(async () => {
+      await api('records/' + d.id, 'DELETE')
+      setLib((l) => (l ? { ...l, records: l.records.filter((r) => r.id !== d.id) } : null))
+      open('')
+      notify('Record deleted')
+    })
+  }
+  function star(d: Doc) {
+    void act(async () => update(await api('records/' + d.id, 'PATCH', { starred: !d.starred })))
+  }
+  function switchAccount(data: Library | null) {
+    enter(data)
+    localStorage.setItem('hf.session', crypto.randomUUID())
+  }
+  function logout(erase = false) {
+    void act(async () => {
+      await api(erase ? 'account' : 'logout', erase ? 'DELETE' : 'POST')
+      switchAccount(null)
+    })
+  }
+  function auth(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const data = Object.fromEntries(new FormData(e.currentTarget))
+    void act(async () =>
+      switchAccount(await api(panel === 'signup' ? 'register' : 'login', 'POST', data)),
+    )
+  }
+  const authForm = (
+    <form className="pad authform" onSubmit={auth}>
+      {panel === 'signup' && (
+        <label>
+          Display name
+          <input name="name" autoComplete="name" required maxLength={50} />
+        </label>
+      )}
+      <label>
+        Email
+        <input
+          name="email"
+          autoComplete="email"
+          type="email"
+          required
+          placeholder="tester@example.com"
+        />
+      </label>
+      <label>
+        Password
+        <input
+          name="password"
+          autoComplete={panel === 'signup' ? 'new-password' : 'current-password'}
+          minLength={10}
+          maxLength={150}
+          required
+          type="password"
+          placeholder="At least 10 characters"
+        />
+      </label>
+      <p className="hint">
+        Local test accounts only. Use a fictional email and a unique test password. There is no password
+        recovery.
+      </p>
+      {user && !user.email && (
+        <p className="tip">Switching accounts discards your temporary demo records.</p>
+      )}
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+      <button className="primary block" disabled={pending}>
+        {panel === 'signup' ? 'Create account' : 'Sign in'}
+      </button>
+      <button
+        className="link block"
+        type="button"
+        onClick={() => open(panel === 'signup' ? 'signin' : 'signup')}
+      >
+        {panel === 'signup' ? 'Already registered? Sign in' : 'Create a local account'}
+      </button>
+      {!user && (
+        <button
+          type="button"
+          className="secondary block"
+          disabled={pending}
+          onClick={() => act(async () => switchAccount(await api('demo', 'POST')))}
+        >
+          Explore sample records
+        </button>
+      )}
+    </form>
+  )
+  if (!loaded)
+    return (
+      <div className="center">
+        <Logo />
+        <p>Opening records…</p>
+      </div>
+    )
+  if (!user)
+    return (
+      <main className="center">
+        <div className="login">
+          <Logo />
+          <h2>{panel === 'signup' ? 'Create a test account' : 'Sign in to HealthFile'}</h2>
+          {authForm}
+        </div>
+        {toast && <div className="toast">{toast}</div>}
+      </main>
+    )
+  const anyFilters = !!(filters.kind || filters.from || filters.to)
+  const docs = rows
+    .filter((d) => {
+      const date = filters.by === 'Date added' ? d.added : d.date
+      return (
+        (!tab || (tab === 1 ? d.starred : d.review)) &&
+        (!filters.kind || d.kind === filters.kind) &&
+        (!filters.from || date >= filters.from) &&
+        (!filters.to || (date && date <= filters.to)) &&
+        search
+          .toLowerCase()
+          .trim()
+          .split(/\s+/)
+          .every((part) =>
+            [
+              titleOf(d),
+              d.clinic,
+              d.doctor,
+              d.kind,
+              d.address,
+              d.tags,
+              d.date,
+              d.added,
+              format(d.date),
+              format(d.added),
+            ]
+              .join(' ')
+              .toLowerCase()
+              .includes(part),
+          )
+      )
+    })
+    .sort((a, b) =>
+      sort === sorts[2]
+        ? titleOf(a).localeCompare(titleOf(b))
+        : (sort === sorts[0] ? b.added.localeCompare(a.added) : b.date.localeCompare(a.date)) ||
+          b.created - a.created,
+    )
+  const initials = user.name
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((s) => s[0])
+    .join('')
+    .toUpperCase()
+  const reviewCount = rows.filter((d) => d.review).length
+  const avatar = <span className="avatar">{initials}</span>
+  const toastEl = toast && (
+    <div className="toast" role="status">
+      <Check />
+      {toast}
+    </div>
+  )
+  return (
+    <>
+      <header className="top">
+        <div className="shell bar">
+          <Logo />
+          <nav>
+            {tabs.map((s, i) => {
+              const Icon = [Files, Star, Inbox][i]
+              return (
+                <button
+                  key={s}
+                  className={tab === i ? 'active' : ''}
+                  aria-current={tab === i ? 'page' : undefined}
+                  onClick={() => {
+                    reset()
+                    setTab(i)
+                  }}
+                >
+                  <Icon />
+                  {s}
+                  {i === 2 && reviewCount > 0 && <span className="badge">{reviewCount}</span>}
+                </button>
+              )
+            })}
+          </nav>
+          <div className="pop">
+            <button
+              className="profile"
+              aria-label="Profile menu"
+              aria-expanded={menu === 'profile'}
+              onClick={() => toggle('profile')}
+            >
+              {avatar}
+              <span>
+                {user.name}
+                <small>{user.email ? 'Local account' : 'Demo profile'}</small>
+              </span>
+              <ChevronDown size={16} />
+            </button>
+            {menu === 'profile' && (
+              <div className="menu">
+                <button
+                  onClick={() => {
+                    setName(user.name)
+                    open('account')
+                  }}
+                >
+                  <UserRound />
+                  Profile settings
+                </button>
+                <button onClick={() => open('signup')}>
+                  <UserPlus />
+                  Create account
+                </button>
+                <button onClick={() => open('signin')}>
+                  <ArrowLeft />
+                  Switch account
+                </button>
+                <button onClick={() => open('signout')}>
+                  <LogOut />
+                  Sign out
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+      <main className="shell home">
+        <section className="hero">
+          <img className="art" src="/archive.svg" alt="" />
+          <div className="intro">
+            <h1>{tabs[tab]}</h1>
+            <p>
+              {
+                [
+                  'Your prescriptions, reports, and scans in one place.',
+                  'Quick access to the records you use most.',
+                  'Review saved documents and add missing details.',
+                ][tab]
+              }
+            </p>
+            <div className="actions">
+              <button className="primary" onClick={() => open('add')}>
+                <Plus />
+                Add record
+              </button>
+              <button className="secondary" onClick={() => open('scan')}>
+                <ScanLine />
+                Scan document
+              </button>
+            </div>
+          </div>
+        </section>
+        <div className="library-title">
+          <h2>
+            {tab ? tabs[tab] : 'All records'} <span>{docs.length}</span>
+          </h2>
+          <div className="trial">
+            <ShieldCheck size={16} />
+            Sample records only
+          </div>
+        </div>
+        <section className="toolbar">
+          <div className="search">
+            <Search size={20} />
+            <input
+              aria-label="Search records"
+              type="search"
+              placeholder="Search by record, doctor, or clinic…"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value)
+                setLimit(10)
+              }}
+            />
+          </div>
+          <button
+            className={'secondary filter ' + (anyFilters ? 'chosen' : '')}
+            onClick={() => {
+              setDraft(filters)
+              open('filters')
+            }}
+          >
+            <SlidersHorizontal />
+            Filters{anyFilters && ' •'}
+          </button>
+          <div className="pop sorting">
+            <button className="secondary" aria-label="Sort records" onClick={() => toggle('sort')}>
+              <ArrowDownUp />
+              {sort}
+              <ChevronDown size={15} />
+            </button>
+            {menu === 'sort' && (
+              <div className="menu">
+                <small>Sort by</small>
+                {sorts.map((s) => (
+                  <button
+                    key={s}
+                    onClick={() => {
+                      setSort(s)
+                      setMenu('')
+                    }}
+                  >
+                    {s}
+                    {s === sort && <Check />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="switch">
+            {[List, LayoutGrid].map((Icon, i) => (
+              <button
+                aria-label={i ? 'Grid view' : 'List view'}
+                aria-pressed={grid === !!i}
+                key={i}
+                onClick={() => setGrid(!!i)}
+              >
+                <Icon />
+              </button>
+            ))}
+          </div>
+        </section>
+        {anyFilters && (
+          <button className="link clear" onClick={() => setFilters(clearFilters)}>
+            <X />
+            {[
+              filters.kind,
+              filters.from || filters.to
+                ? filters.by + ' ' + (filters.from || 'Any') + ' – ' + (filters.to || 'Any')
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')}{' '}
+            · Clear
+          </button>
+        )}
+        {error && !panel && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
+        {docs.length ? (
+          <section aria-label="Records" className={grid ? 'cards' : 'records'}>
+            {!grid && (
+              <div className="line headings">
+                <span>Record name</span>
+                <span>Doctor / Facility</span>
+                <span>Document date</span>
+                <span>Date added</span>
+                <span />
+              </div>
+            )}
+            {docs.slice(0, limit).map((d, i) => (
+              <article className="line" key={d.id}>
+                <div className="docname">
+                  <TypeIcon kind={d.kind} />
+                  <div>
+                    <button className="record-link" onClick={() => open('view', d)}>
+                      {titleOf(d)}
+                    </button>
+                    <small>
+                      {d.kind || 'Unclassified'}
+                      {d.review && <span className="pending">Needs details</span>}
+                    </small>
+                  </div>
+                </div>
+                <div className="facility">
+                  <div>{d.doctor || d.clinic || '—'}</div>
+                  {d.doctor && <small>{d.clinic || '—'}</small>}
+                </div>
+                <div className="date">
+                  {grid && <CalendarDays />}
+                  {format(d.date)}
+                </div>
+                <div className="added">
+                  {grid && 'Added '}
+                  {format(d.added)}
+                </div>
+                <div className="end">
+                  <StarButton active={d.starred} toggle={() => star(d)} />
+                  <div className="pop">
+                    <button
+                      aria-label={'Actions for ' + titleOf(d)}
+                      className="icon"
+                      onClick={() => toggle(d.id)}
+                    >
+                      <Ellipsis />
+                    </button>
+                    {menu === d.id && (
+                      <div className={'menu ' + (i >= limit - 1 ? 'above' : '')}>
+                        <button onClick={() => open('view', d)}>
+                          <FolderOpen />
+                          Open record
+                        </button>
+                        <button onClick={() => open('edit', d)}>
+                          <Pencil />
+                          Edit details
+                        </button>
+                        <button className="red" onClick={() => open('delete', d)}>
+                          <Trash2 />
+                          Delete
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </article>
+            ))}
+          </section>
+        ) : (
+          <div className="empty">
+            <FolderOpen size={36} />
+            <h3>
+              {search || anyFilters
+                ? 'No matches'
+                : tab === 1
+                  ? 'No starred records'
+                  : tab === 2
+                    ? 'All caught up'
+                    : 'Your archive is ready'}
+            </h3>
+            <p>
+              {search || anyFilters
+                ? 'Try another search or remove filters.'
+                : tab === 1
+                  ? 'Select the star on any record to keep it here.'
+                  : tab === 2
+                    ? 'There are no documents waiting for review.'
+                    : 'Start by adding a fictional prescription or report.'}
+            </p>
+            <button
+              className="link"
+              onClick={() => (search || anyFilters || tab ? reset() : open('add'))}
+            >
+              {search || anyFilters || tab ? 'Show all records' : 'Add a record'}
+              <ChevronRight />
+            </button>
+          </div>
+        )}
+        {docs.length > limit && (
+          <button className="secondary more" onClick={() => setLimit(limit + 10)}>
+            Show more records
+            <ChevronDown />
+          </button>
+        )}
+        <footer>HealthFile · Local test version · Use fictional data only</footer>
+      </main>
+      {toastEl}
+      {['add', 'scan', 'view', 'edit'].includes(panel) && (
+        <RecordDialog
+          key={selected?.id || 'new'}
+          mode={panel as 'add' | 'scan' | 'view' | 'edit'}
+          doc={selected}
+          change={update}
+          remove={remove}
+          close={() => open('')}
+          notice={notify}
+        />
+      )}
+      {panel === 'filters' && (
+        <Dialog title="Filter records" close={() => open('')}>
+          <form
+            className="pad"
+            onSubmit={(e) => {
+              e.preventDefault()
+              setFilters(draft)
+              setLimit(10)
+              open('')
+            }}
+          >
+            <Select
+              label="Record type"
+              options={kinds}
+              defaultText="All types"
+              value={draft.kind}
+              onChange={(kind) => setDraft({ ...draft, kind })}
+            />
+            <Select
+              label="Filter dates by"
+              options={sorts.slice(0, 2)}
+              value={draft.by}
+              onChange={(by) => setDraft({ ...draft, by })}
+            />
+            <div className="dates">
+              <label>
+                From
+                <input
+                  type="date"
+                  max={draft.to}
+                  value={draft.from}
+                  onChange={(e) => setDraft({ ...draft, from: e.target.value })}
+                />
+              </label>
+              <label>
+                To
+                <input
+                  type="date"
+                  min={draft.from}
+                  value={draft.to}
+                  onChange={(e) => setDraft({ ...draft, to: e.target.value })}
+                />
+              </label>
+            </div>
+            <div className="actions">
+              <button type="button" className="link" onClick={() => setDraft(clearFilters)}>
+                Reset
+              </button>
+              <button className="primary">Apply filters</button>
+            </div>
+          </form>
+        </Dialog>
+      )}
+      {['signin', 'signup'].includes(panel) && (
+        <Dialog title={panel === 'signup' ? 'Create local account' : 'Sign in'} close={() => open('')}>
+          {authForm}
+        </Dialog>
+      )}
+      {panel === 'account' && (
+        <Dialog title="Profile settings" close={() => open('')}>
+          <section className="pad">
+            <div className="row">
+              {avatar}
+              <div>
+                <h3>{user.name}</h3>
+                <small>{user.email || 'Temporary demo profile'}</small>
+              </div>
+            </div>
+            <p>
+              This test runs on this computer.{' '}
+              {user.email
+                ? 'Your records stay here when you sign out.'
+                : 'Sign out to discard this demo. Keep edits in a separate local account.'}
+            </p>
+            <label>
+              Display name
+              <input value={name} maxLength={50} onChange={(e) => setName(e.target.value)} />
+            </label>
+            {error && <p className="error">{error}</p>}
+            <button
+              className="primary block"
+              disabled={pending}
+              onClick={() =>
+                act(async () => {
+                  const next = await api('account', 'PATCH', { name })
+                  setLib({ user: next, records: rows })
+                  open('')
+                  notify('Profile saved')
+                })
+              }
+            >
+              Save profile
+            </button>
+            <button className="link red block" onClick={() => open('erase')}>
+              Delete profile
+            </button>
+          </section>
+        </Dialog>
+      )}
+      {['delete', 'erase', 'signout'].includes(panel) && (
+        <Dialog
+          title={
+            panel === 'delete' ? 'Delete record?' : panel === 'erase' ? 'Delete profile?' : 'Sign out?'
+          }
+          close={() => open('')}
+        >
+          <section className="pad">
+            <p>
+              {panel === 'delete' && selected
+                ? 'Permanently remove “' + titleOf(selected) + '” and its original files?'
+                : panel === 'erase'
+                  ? 'This permanently deletes the local profile and all of its records.'
+                  : user.email
+                    ? 'Your records will stay on this computer.'
+                    : 'Signing out deletes this temporary demo and any records you added to it.'}
+            </p>
+            {error && <p className="error">{error}</p>}
+            <div className="actions">
+              <button className="secondary" onClick={() => open('')}>
+                Cancel
+              </button>
+              <button
+                disabled={pending}
+                className={panel === 'signout' ? 'primary' : 'danger'}
+                onClick={() =>
+                  panel === 'delete' && selected ? remove(selected) : logout(panel === 'erase')
+                }
+              >
+                {panel === 'signout' ? 'Sign out' : 'Delete permanently'}
+              </button>
+            </div>
+          </section>
+        </Dialog>
+      )}
+    </>
+  )
+}
+createRoot(document.getElementById('root')!).render(<App />)
