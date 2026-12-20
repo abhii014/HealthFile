@@ -1,0 +1,176 @@
+import { createClient, type User } from '@supabase/supabase-js'
+import { localDay, profile, type Doc, type Library } from './api'
+
+const table = 'healthfile_records'
+const bucket = 'healthfile-originals'
+type Row = Omit<Doc, 'created' | 'date'> & {
+  created_at: string
+  document_date: string | null
+  owner_id: string
+}
+function toDoc({ created_at, document_date, owner_id, ...row }: Row): Doc {
+  return { ...row, created: Date.parse(created_at), date: document_date || '' }
+}
+function toPerson(u: User) {
+  const label = u.user_metadata?.display_name
+  return {
+    id: u.id,
+    email: u.email || null,
+    name: typeof label === 'string' && label.trim() ? label.trim() : u.email?.split('@')[0] || 'Tester',
+  }
+}
+function checked<T>(result: { error: { message: string } | null; data: T }): NonNullable<T> {
+  if (result.error) throw Error(result.error.message)
+  if (result.data == null) throw Error('Record unavailable. Refresh your library and retry.')
+  return result.data
+}
+function sessionChanged(): never {
+  window.dispatchEvent(new Event('signedout'))
+  throw Error('Your Supabase session changed. Sign in again.')
+}
+export function connectCloud(config: { url: string; key: string }) {
+  const client = createClient(config.url, config.key, { auth: { detectSessionInUrl: false } })
+  const files = client.storage.from(bucket)
+  client.auth.onAuthStateChange((event, session) => {
+    if (profile && (event === 'SIGNED_OUT' || (session && session.user.id !== profile))) {
+      window.dispatchEvent(new Event('signedout'))
+    }
+  })
+  async function library(user: User): Promise<Library> {
+    const records: Doc[] = []
+    const size = 100
+    for (let start = 0; ; start += size) {
+      const rows = checked(
+        await client
+          .from(table)
+          .select('*')
+          .eq('owner_id', user.id)
+          .order('created_at', { ascending: false })
+          .order('id')
+          .range(start, start + size - 1),
+      )
+      records.push(...rows.map(toDoc))
+      if (rows.length < size) break
+    }
+    return { user: toPerson(user), records }
+  }
+  async function upload(uid: string, id: string, form: FormData) {
+    const source = form.getAll('file')
+    const angles = form.getAll('angle')
+    if (
+      !source.length ||
+      source.length > 10 ||
+      !source.every((item): item is File => typeof item !== 'string' && item.size > 0)
+    )
+      throw Error('Choose 1–10 files.')
+    const layout = source.map((blob, i) => ({ mime: blob.type, angle: Number(angles[i] || 0) }))
+    const lookup = async () => {
+      const { data, error } = await client
+        .from(table)
+        .select('*')
+        .eq('owner_id', uid)
+        .eq('id', id)
+        .maybeSingle()
+      if (error) throw Error(error.message)
+      return data
+    }
+    const existing = await lookup()
+    if (existing) return toDoc(existing)
+    const paths = source.map((_, i) => [uid, id, i].join('/'))
+    // A retried request uses the same paths. Never remove objects after an
+    // uncertain insert until Postgres confirms that no record references them.
+    try {
+      for (const [i, blob] of source.entries()) {
+        checked(
+          await files.upload(paths[i], blob, {
+            upsert: true,
+            contentType: blob.type,
+            cacheControl: '0',
+          }),
+        )
+      }
+      return toDoc(
+        checked(
+          await client.from(table).insert({ id, added: localDay(), files: layout }).select().single(),
+        ),
+      )
+    } catch (e) {
+      const row = await lookup()
+      if (row) return toDoc(row)
+      const cleanup = await files.remove(paths)
+      if (cleanup.error) throw Error('Upload interrupted. Retry to finish saving these files.')
+      throw e
+    }
+  }
+  return async function cloudApi(path: string, method: string, body: unknown) {
+    const data = body as Record<string, string>
+    if (path === 'me') {
+      const {
+        data: { session },
+        error: sessionError,
+      } = await client.auth.getSession()
+      if (sessionError) throw sessionError
+      if (!session) return null
+      const {
+        data: { user },
+        error,
+      } = await client.auth.getUser()
+      if (error) throw Error(error.message)
+      return user ? library(user) : null
+    }
+    if (path === 'login' || path === 'register') {
+      const login = { email: data.email.trim(), password: data.password }
+      const res =
+        path === 'login'
+          ? await client.auth.signInWithPassword(login)
+          : await client.auth.signUp({ ...login, options: { data: { display_name: data.name.trim() } } })
+      if (res.error) throw Error(res.error.message)
+      if (!res.data.session || !res.data.user) return { confirmation: true }
+      return library(res.data.user)
+    }
+    if (path === 'logout') {
+      const { error } = await client.auth.signOut({ scope: 'local' })
+      if (error) throw Error(error.message)
+      return null
+    }
+    const uid = (await client.auth.getSession()).data.session?.user.id
+    if (!uid || uid !== profile) return sessionChanged()
+    if (path === 'account' && method === 'PATCH') {
+      const display_name = data.name.trim()
+      if (!display_name) throw Error('Enter a display name.')
+      const result = await client.auth.updateUser({ data: { display_name } })
+      if (result.error) throw result.error
+      return toPerson(result.data.user)
+    }
+    const match = path.match(/^records\/([a-f0-9-]{36})(?:\/([0-9]))?$/)
+    if (!match) throw Error('Unavailable in the Supabase trial.')
+    const [, id, index] = match
+    if (method === 'POST' && body instanceof FormData) return upload(uid, id, body)
+    if (method === 'GET' && index !== undefined)
+      return checked(await files.download([uid, id, index].join('/')))
+    if (method === 'PATCH') {
+      const update: Record<string, unknown> = {}
+      for (const k of ['title', 'kind', 'doctor', 'clinic', 'address', 'tags', 'starred', 'review']) {
+        if (k in data) update[k] = typeof data[k] === 'string' ? data[k].trim() : data[k]
+      }
+      if ('date' in data) update.document_date = data.date || null
+      return toDoc(
+        checked(
+          await client.from(table).update(update).eq('owner_id', uid).eq('id', id).select().single(),
+        ),
+      )
+    }
+    if (method === 'DELETE') {
+      const row = checked(
+        await client.from(table).select('files').eq('owner_id', uid).eq('id', id).single(),
+      )
+      const { error } = await files.remove(
+        row.files.map((_: unknown, i: number) => [uid, id, i].join('/')),
+      )
+      if (error) throw Error(error.message)
+      checked(await client.from(table).delete().eq('owner_id', uid).eq('id', id).select('id').single())
+      return null
+    }
+    throw Error('Unsupported document action.')
+  }
+}

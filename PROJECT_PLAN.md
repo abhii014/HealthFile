@@ -1,6 +1,6 @@
 # HealthFile | Product plan
 
-**Testing build available** — [Open the trial guide](README.md) for the local React, Vite, Node and SQLite version. It runs without a cloud account. The cloud services below remain options for a future hosted version.
+**Testing builds available** — [Open the trial guide](README.md) for the local SQLite demo and the separate Supabase trial. The cloud trial uses Supabase Auth, Postgres and private file storage in Mumbai. The React and Vite interface runs on the development computer. Hosting remains a future decision.
 
 **Agreed direction** — An English-language, mobile-friendly website for a small private trial with fictional records. The first month must cost $0, including hosting, authentication, storage and OCR. Revisit spending only after testing. HealthFile is a working name.
 

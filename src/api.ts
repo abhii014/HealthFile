@@ -45,10 +45,22 @@ export const localDay = () => {
 }
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Please try again.')
 export let profile = ''
+export let cloudMode = false
+let remote: ReturnType<typeof import('./cloud').connectCloud> | undefined
+export async function initialize() {
+  const settings = await api('health')
+  if (settings.supabase) {
+    cloudMode = true
+    const { connectCloud } = await import('./cloud')
+    remote = connectCloud(settings.supabase)
+  }
+}
 export function setProfile(id: string) {
   profile = id
 }
 export async function api(path: string, method = 'GET', data?: unknown, binary = false) {
+  if (remote) return remote(path, method, data)
+  if (cloudMode) throw Error('Supabase could not start. Reload and retry.')
   let response: Response
   try {
     response = await fetch('/api/' + path, {

@@ -18,7 +18,7 @@ import {
   LoaderCircle,
   X,
 } from 'lucide-react'
-import { api, blank, format, kinds, titleOf, type Doc, type Details, errorText } from './api'
+import { api, blank, format, kinds, titleOf, type Doc, type Details, errorText, cloudMode } from './api'
 import { Dialog, Select, StarButton, TypeIcon } from './ui'
 import { readPages, scan, type Page, type Source } from './files'
 
@@ -280,7 +280,7 @@ export function RecordDialog({ doc, mode, close, change, remove, notice }: Props
       resetScan()
       setChanged(false)
       setEditing(false)
-      notice(details ? 'Details saved' : 'Saved to your local profile')
+      notice(details ? 'Details saved' : cloudMode ? 'Saved to Supabase' : 'Saved to your local profile')
     } catch (e) {
       setError(errorText(e) + ' Retry before closing this window.')
     } finally {
@@ -382,7 +382,7 @@ export function RecordDialog({ doc, mode, close, change, remove, notice }: Props
                 (pdf ? 'the entire PDF' : 'image ' + (index + 1)) +
                 ' will leave HealthFile and be saved on this device.'
               : confirm === 'delete'
-                ? 'The original files and all details will be removed from your local account. This cannot be undone.'
+                ? 'The original files and all details will be removed from your account. This cannot be undone.'
                 : 'Your unsaved changes will be lost.'}
           </p>
           <div className="actions">
@@ -431,8 +431,9 @@ export function RecordDialog({ doc, mode, close, change, remove, notice }: Props
             Try a sample scan
           </button>
           <p className="hint">
-            Use fictional records only. Files are stored on this computer. After choosing a file, select
-            Read text to get suggestions.
+            Use fictional records only.{' '}
+            {cloudMode ? 'Saving uploads files to Supabase.' : 'Files are stored on this computer.'}{' '}
+            After choosing a file, select Read text to get suggestions.
           </p>
         </section>
       ) : (

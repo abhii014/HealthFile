@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { readFile } from 'node:fs/promises'
+import { PGlite } from '@electric-sql/pglite'
+import { validateConfig } from '../supabase-config.mjs'
+
+test('Only a Supabase project URL and a publishable key can reach the browser', () => {
+  const env = {
+    SUPABASE_URL: 'https://abcdefghijklmnopqrst.supabase.co',
+    SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
+  }
+  assert.equal(validateConfig(env).url, env.SUPABASE_URL)
+  assert.throws(() => validateConfig({ ...env, SUPABASE_PUBLISHABLE_KEY: 'sb_secret_example' }))
+  assert.throws(() => validateConfig({ ...env, SUPABASE_URL: 'https://other.example.test' }))
+})
+
+test('Apply the trial migration and verify ownership of documents and storage paths', async (t) => {
+  const pg = new PGlite()
+  t.after(() => pg.close())
+  const a = '10000000-0000-4000-8000-000000000001'
+  const b = '10000000-0000-4000-8000-000000000002'
+  const id = '20000000-0000-4000-8000-000000000001'
+  // Minimal local equivalents of the Supabase service schemas for testing policy expressions.
+  await pg.exec(`
+ create role anon;
+ create role authenticated;
+ create schema auth;
+ create table auth.users (id uuid primary key);
+ insert into auth.users values ('${a}'), ('${b}');
+ create function auth.uid() returns uuid language sql stable as $$select current_setting('test.uid')::uuid$$;
+ create schema storage;
+ create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+ create table storage.objects(bucket_id text,name text);
+ alter table storage.objects enable row level security;
+ grant usage on schema auth, storage to authenticated;
+ grant select, insert, update, delete on storage.objects to authenticated;
+ `)
+  await pg.exec(
+    await readFile(
+      new URL('../supabase/migrations/20261220090233_healthfile.sql', import.meta.url),
+      'utf8',
+    ),
+  )
+  const one = async (sql) => (await pg.query(sql)).rows[0]
+  assert.equal((await one('select public from storage.buckets')).public, false)
+  await pg.exec("set role authenticated; set test.uid='" + a + "'")
+  await pg.query('insert into public.healthfile_records (id,files) values ($1,$2)', [
+    id,
+    JSON.stringify([{ angle: 0, mime: 'application/pdf' }]),
+  ])
+  await pg.query("insert into storage.objects values ('healthfile-originals',$1)", [a + '/' + id + '/0'])
+  await pg.exec("update public.healthfile_records set title='Sample'")
+  assert.equal((await one('select title from public.healthfile_records')).title, 'Sample')
+  await pg.exec("set test.uid='" + b + "'")
+  assert.equal((await one('select count(*) as n from public.healthfile_records')).n, 0)
+  assert.equal((await one('select count(*) as n from storage.objects')).n, 0)
+  assert.equal((await pg.query('delete from public.healthfile_records')).affectedRows, 0)
+  assert.equal((await pg.query('delete from storage.objects')).affectedRows, 0)
+  await pg.exec("set test.uid='" + a + "'")
+  assert.equal((await pg.query('delete from storage.objects')).affectedRows, 1)
+  assert.equal((await pg.query('delete from public.healthfile_records')).affectedRows, 1)
+})

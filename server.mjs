@@ -6,6 +6,7 @@ import { randomBytes, randomUUID, scrypt, timingSafeEqual, createHash } from 'no
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { samples, kinds } from './samples.mjs'
+import { cloudConfig } from './supabase-config.mjs'
 
 const hashPassword = promisify(scrypt)
 const root = fileURLToPath(new URL('.', import.meta.url))
@@ -69,7 +70,8 @@ const parseRecord = (row) => ({
   files: JSON.parse(row.files),
   ...JSON.parse(row.details),
 })
-export function app(database) {
+export function app(database, cloud = null) {
+  if (cloud) database = ':memory:'
   if (!database) mkdirSync(data, { recursive: true })
   const db = new DatabaseSync(database || resolve(data, 'trial.sqlite'))
   db.exec(
@@ -120,7 +122,9 @@ export function app(database) {
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob: " +
+        (cloud?.url || '') +
+        "; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     )
     const send = (obj, status = 200) => {
       res.writeHead(status, { 'Content-Type': 'application/json' })
@@ -150,6 +154,9 @@ export function app(database) {
         return res.end(readFileSync(full))
       }
       if (req.headers['x-healthfile'] !== 'trial') fail('Use the HealthFile app.', 403)
+      if (path === '/api/health' && method === 'GET')
+        return send({ app: 'HealthFile', trial: true, supabase: cloud })
+      if (cloud) fail('Local storage is disabled in the cloud trial.', 404)
       const cookie = req.headers.cookie?.match(/(?:^|; *)hf=([a-f0-9]{64})/)?.[1] || ''
       const token = digest(cookie)
       const user = get(
@@ -181,7 +188,6 @@ export function app(database) {
         send(state(u))
       }
       if (path === '/api/me' && method === 'GET') return send(user ? state(user) : null)
-      if (path === '/api/health' && method === 'GET') return send({ app: 'HealthFile', trial: true })
       if (path === '/api/demo' && method === 'POST') {
         if (user) return send(state(user))
         const id = randomUUID(),
@@ -293,6 +299,9 @@ export function app(database) {
   return server
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const port = Number(process.env.PORT || 4173)
-  app().listen(port, '127.0.0.1', () => console.log('HealthFile trial · http://127.0.0.1:' + port))
+  const config = process.argv.includes('--cloud') ? cloudConfig() : null
+  const port = Number(process.env.PORT || (config ? 4174 : 4173))
+  app(undefined, config).listen(port, '127.0.0.1', () =>
+    console.log('HealthFile trial · http://127.0.0.1:' + port),
+  )
 }

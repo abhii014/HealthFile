@@ -28,7 +28,18 @@ import {
 } from 'lucide-react'
 import { Dialog, Logo, Select, StarButton, TypeIcon } from './ui'
 import { RecordDialog } from './Record'
-import { api, setProfile, format, titleOf, kinds, type Doc, type Library, errorText } from './api'
+import {
+  api,
+  setProfile,
+  format,
+  titleOf,
+  kinds,
+  type Doc,
+  type Library,
+  errorText,
+  initialize,
+  cloudMode,
+} from './api'
 import './style.css'
 
 const tabs = ['My records', 'Starred', 'Needs details']
@@ -63,6 +74,7 @@ function App() {
   const [toast, setToast] = useState('')
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
+  const [confirmation, setConfirmation] = useState(false)
   const [name, setName] = useState('')
   const timer = useRef<number>(0)
   const user = lib?.user,
@@ -95,8 +107,11 @@ function App() {
     if (data) localStorage.setItem('hf.seen', '1')
   }
   useEffect(() => {
-    api('me')
-      .then((data) => (!data && !localStorage.getItem('hf.seen') ? api('demo', 'POST') : data))
+    initialize()
+      .then(() => api('me'))
+      .then((data) =>
+        !cloudMode && !data && !localStorage.getItem('hf.seen') ? api('demo', 'POST') : data,
+      )
       .then(enter)
       .catch((e) => {
         setLoaded(true)
@@ -169,12 +184,30 @@ function App() {
   function auth(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const data = Object.fromEntries(new FormData(e.currentTarget))
-    void act(async () =>
-      switchAccount(await api(panel === 'signup' ? 'register' : 'login', 'POST', data)),
-    )
+    void act(async () => {
+      setConfirmation(false)
+      const result = await api(panel === 'signup' ? 'register' : 'login', 'POST', data)
+      if (result.confirmation) {
+        open('signin')
+        setConfirmation(true)
+        return
+      }
+      switchAccount(result)
+    })
   }
   const authForm = (
     <form className="pad authform" onSubmit={auth}>
+      {cloudMode && (
+        <p className="tip">
+          Supabase cloud trial · Fictional records only. Files you save here are uploaded to the Mumbai
+          project.
+        </p>
+      )}
+      {confirmation && (
+        <p role="status" className="tip">
+          Check your email for a confirmation link, then come back here to sign in.
+        </p>
+      )}
       {panel === 'signup' && (
         <label>
           Display name
@@ -196,16 +229,21 @@ function App() {
         <input
           name="password"
           autoComplete={panel === 'signup' ? 'new-password' : 'current-password'}
-          minLength={10}
+          minLength={cloudMode && panel !== 'signup' ? 1 : 10}
           maxLength={150}
           required
           type="password"
-          placeholder="At least 10 characters"
+          placeholder={
+            cloudMode && panel !== 'signup' ? 'HealthFile account password' : 'At least 10 characters'
+          }
         />
       </label>
       <p className="hint">
-        Local test accounts only. Use a fictional email and a unique test password. There is no password
-        recovery.
+        {cloudMode
+          ? panel === 'signup'
+            ? 'Use your project team email and choose a new HealthFile password. Other testers need a confirmed account from the project owner.'
+            : 'Use your HealthFile cloud account. Local demo logins are separate.'
+          : 'Local test accounts only. Use a fictional email and a unique test password. There is no password recovery.'}
       </p>
       {user && !user.email && (
         <p className="tip">Switching accounts discards your temporary demo records.</p>
@@ -223,9 +261,13 @@ function App() {
         type="button"
         onClick={() => open(panel === 'signup' ? 'signin' : 'signup')}
       >
-        {panel === 'signup' ? 'Already registered? Sign in' : 'Create a local account'}
+        {panel === 'signup'
+          ? 'Already registered? Sign in'
+          : cloudMode
+            ? 'Create a cloud account'
+            : 'Create a local account'}
       </button>
-      {!user && (
+      {!user && !cloudMode && (
         <button
           type="button"
           className="secondary block"
@@ -249,7 +291,15 @@ function App() {
       <main className="center">
         <div className="login">
           <Logo />
-          <h2>{panel === 'signup' ? 'Create a test account' : 'Sign in to HealthFile'}</h2>
+          <h2>
+            {panel === 'signup'
+              ? cloudMode
+                ? 'Create a cloud account'
+                : 'Create a test account'
+              : cloudMode
+                ? 'Sign in to HealthFile Cloud'
+                : 'Sign in to HealthFile'}
+          </h2>
           {authForm}
         </div>
         {toast && <div className="toast">{toast}</div>}
@@ -343,7 +393,9 @@ function App() {
               {avatar}
               <span>
                 {user.name}
-                <small>{user.email ? 'Local account' : 'Demo profile'}</small>
+                <small>
+                  {cloudMode ? 'Supabase cloud' : user.email ? 'Local account' : 'Demo profile'}
+                </small>
               </span>
               <ChevronDown size={16} />
             </button>
@@ -358,10 +410,12 @@ function App() {
                   <UserRound />
                   Profile settings
                 </button>
-                <button onClick={() => open('signup')}>
-                  <UserPlus />
-                  Create account
-                </button>
+                {!cloudMode && (
+                  <button onClick={() => open('signup')}>
+                    <UserPlus />
+                    Create account
+                  </button>
+                )}
                 <button onClick={() => open('signin')}>
                   <ArrowLeft />
                   Switch account
@@ -594,7 +648,10 @@ function App() {
             <ChevronDown />
           </button>
         )}
-        <footer>HealthFile · Local test version · Use fictional data only</footer>
+        <footer>
+          HealthFile · {cloudMode ? 'Supabase cloud trial' : 'Local test version'} · Use fictional data
+          only
+        </footer>
       </main>
       {toastEl}
       {['add', 'scan', 'view', 'edit'].includes(panel) && (
@@ -662,7 +719,16 @@ function App() {
         </Dialog>
       )}
       {['signin', 'signup'].includes(panel) && (
-        <Dialog title={panel === 'signup' ? 'Create local account' : 'Sign in'} close={() => open('')}>
+        <Dialog
+          title={
+            panel === 'signup'
+              ? cloudMode
+                ? 'Create a cloud account'
+                : 'Create local account'
+              : 'Sign in'
+          }
+          close={() => open('')}
+        >
           {authForm}
         </Dialog>
       )}
@@ -677,10 +743,11 @@ function App() {
               </div>
             </div>
             <p>
-              This test runs on this computer.{' '}
-              {user.email
-                ? 'Your records stay here when you sign out.'
-                : 'Sign out to discard this demo. Keep edits in a separate local account.'}
+              {cloudMode
+                ? 'Your records stay in Supabase after sign-out. Delete individual records here. Contact the project owner for account deletion.'
+                : user.email
+                  ? 'Your records stay here when you sign out.'
+                  : 'Sign out to discard this demo. Keep edits in a separate local account.'}
             </p>
             <label>
               Display name
@@ -701,9 +768,11 @@ function App() {
             >
               Save profile
             </button>
-            <button className="link red block" onClick={() => open('erase')}>
-              Delete profile
-            </button>
+            {!cloudMode && (
+              <button className="link red block" onClick={() => open('erase')}>
+                Delete profile
+              </button>
+            )}
           </section>
         </Dialog>
       )}
@@ -720,9 +789,11 @@ function App() {
                 ? 'Permanently remove “' + titleOf(selected) + '” and its original files?'
                 : panel === 'erase'
                   ? 'This permanently deletes the local profile and all of its records.'
-                  : user.email
-                    ? 'Your records will stay on this computer.'
-                    : 'Signing out deletes this temporary demo and any records you added to it.'}
+                  : cloudMode
+                    ? 'Your records will stay in your Supabase account.'
+                    : user.email
+                      ? 'Your records will stay on this computer.'
+                      : 'Signing out deletes this temporary demo and any records you added to it.'}
             </p>
             {error && <p className="error">{error}</p>}
             <div className="actions">

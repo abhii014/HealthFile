@@ -1,0 +1,137 @@
+// Exercise the real SDK and browser UI against fictional HTTP responses.
+// No live user account, verification mail or cloud documents are created.
+import { chromium } from 'playwright'
+import { once } from 'node:events'
+import assert from 'node:assert/strict'
+import { app } from '../server.mjs'
+import { mkdir } from 'node:fs/promises'
+
+const cloud = { url: 'https://healthfile.example.test', key: 'sb_publishable_test' }
+const server = app(':memory:', cloud).listen(0, '127.0.0.1')
+await once(server, 'listening')
+const url = 'http://127.0.0.1:' + server.address().port
+const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome' })
+const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+const user = {
+  id: '11111111-1111-4111-8111-111111111111',
+  email: 'sample@example.test',
+  user_metadata: { display_name: 'Demo Tester' },
+}
+const errors = []
+const click = (name, scope = page) => scope.getByRole('button', { name, exact: true }).click()
+let row = null,
+  original = false
+page.setDefaultTimeout(10000)
+page.on('pageerror', (e) => errors.push(e.message))
+await page.route(cloud.url + '/**', async (route) => {
+  const req = route.request(),
+    path = new URL(req.url()).pathname,
+    method = req.method()
+  const send = (json) => route.fulfill({ json, headers: { 'access-control-allow-origin': url } })
+  if (path === '/auth/v1/signup') return send(user)
+  if (path === '/auth/v1/token')
+    return send({
+      user,
+      expires_in: 3600,
+      access_token: 'fake-for-test-only',
+      refresh_token: 'test-only',
+      token_type: 'bearer',
+    })
+  if (path === '/auth/v1/user') return send(user)
+  if (path === '/auth/v1/logout') return send({})
+  if (path === '/rest/v1/healthfile_records') {
+    if (method === 'POST') {
+      row = {
+        owner_id: user.id,
+        created_at: new Date().toISOString(),
+        kind: '',
+        starred: false,
+        title: '',
+        doctor: '',
+        clinic: '',
+        address: '',
+        document_date: null,
+        review: true,
+        tags: '',
+        ...req.postDataJSON(),
+      }
+      return send(row)
+    }
+    if (method === 'PATCH') {
+      Object.assign(row, req.postDataJSON())
+      return send(row)
+    }
+    if (method === 'DELETE') {
+      const id = row.id
+      row = null
+      return send({ id })
+    }
+    return send(req.headers().accept?.includes('vnd.pgrst.object') ? row : row ? [row] : [])
+  }
+  if (path.includes('/storage/v1/object/')) {
+    if (method === 'DELETE') {
+      original = false
+      return send([])
+    }
+    if (method === 'GET')
+      return route.fulfill({
+        body: original,
+        contentType: 'image/png',
+        headers: { 'access-control-allow-origin': url },
+      })
+    if (method === 'POST') {
+      const data = await new Response(req.postDataBuffer(), {
+        headers: { 'content-type': req.headers()['content-type'] },
+      }).formData()
+      original = Buffer.from(await data.get('').arrayBuffer())
+      return send({ Key: path })
+    }
+  }
+  errors.push(method + ' ' + path)
+  return route.abort()
+})
+try {
+  await mkdir('test-results', { recursive: true })
+  await page.goto(url)
+  await page.getByText('Sign in to HealthFile Cloud').waitFor()
+  await page.screenshot({ path: 'test-results/cloud.png' })
+  await click('Create a cloud account')
+  await page.getByLabel('Display name').fill('Demo Tester')
+  async function fill() {
+    await page.getByLabel('Email', { exact: true }).fill(user.email)
+    await page.getByLabel('Password', { exact: true }).fill('fictional-only')
+  }
+  await fill()
+  await click('Create account')
+  await page.getByText(/Check your email/).waitFor()
+  await fill()
+  await click('Sign in')
+  await click('Scan document')
+  await click('Try a sample scan')
+  await page.getByRole('button', { name: 'Accept Doctor' }).waitFor({ timeout: 30000 })
+  await click('Accept Doctor')
+  await page.getByLabel('Record title').fill('Cloud sample')
+  await click('Save details')
+  await click('Close')
+  assert.equal(row.doctor, 'Dr. Julia Smith')
+  assert(original.length > 0)
+  await page.reload()
+  await click('Cloud sample')
+  await page.locator('canvas').waitFor()
+  await click('Delete record')
+  await click('Delete permanently')
+  await page.getByText('Your archive is ready').waitFor()
+  assert(!original && !row)
+  await click('Profile menu')
+  await click('Sign out')
+  await click('Sign out', page.getByRole('dialog'))
+  await page.getByText('Sign in to HealthFile Cloud').waitFor()
+  assert.deepEqual(errors, [])
+  console.log('Passed simulated cloud confirmation, login, upload, edit, reopen, delete and sign-out.')
+} catch (e) {
+  console.error(errors, (await page.locator('body').innerText()).slice(-500))
+  throw e
+} finally {
+  await browser.close()
+  server.close()
+}

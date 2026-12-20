@@ -1,10 +1,27 @@
 # HealthFile
 
-HealthFile is a local test website for organizing fictional prescriptions and reports. Start with the 20 examples in the demo, try optical character recognition (OCR) on a generated image, or create a separate local account.
+HealthFile is a test website for organizing fictional prescriptions and reports. The local demo and Supabase trial have separate accounts and storage. Both launchers serve the website on this computer.
 
-**Use only fictional documents.** The database is unencrypted on the computer. No medical data, real patient identifiers, or reused passwords belong in this trial.
+**Use only fictional documents.** The local SQLite database is unencrypted on disk. No real patient records or reused passwords belong in either trial.
 
-## Open this build
+## Supabase trial
+
+1. Double-click **Start Supabase.cmd** or open [HealthFile Cloud](http://127.0.0.1:4174/) while it is running. The app uses Supabase Auth, Postgres and private Storage in Mumbai. Opening the trial does not copy local data.
+2. Choose **Create a cloud account**. Use the email on your Supabase project team and a new HealthFile password. Confirm via email and return to the original tab to sign in. If the link redirects to a different localhost port, return to the trial tab. The project owner can set the Auth Site URL to `http://127.0.0.1:4174/` in URL Configuration.
+3. For testers outside the project team, [Supabase's default mail service](https://supabase.com/docs/guides/auth/auth-smtp) restricts message delivery. The project owner can create confirmed test users in **Authentication → Users**. Do not give testers project administrator access.
+4. Choose **Scan document → Try a sample scan**. Accept the clinic, save the record, sign out, sign in again and search for Garden Family Clinic. Check that the original opens and the other test account has its own library.
+
+Cloud sign-in is independent of the local demo. Supabase stores the account display name in user metadata. The table `healthfile_records` and the private bucket `healthfile-originals` use owner-based row-level security. OCR runs locally. Saving uploads originals and confirmed details to the configured project. Deleting a record removes its files through the Storage API before the database row. If connectivity fails, retry the action. Database and Storage writes are separate operations and interrupted requests may need manual cleanup. To remove an entire cloud account, remove its records and remaining objects first, then use the project dashboard to remove the Auth user.
+
+### Connecting another checkout
+
+Copy `.env.example` to the ignored `.env.local` file, then set the project URL and **publishable** key from Supabase. The browser receives both. Never use an admin key. Run `pnpm run cloud` after building. The migration in `supabase/migrations` has already been applied to the HealthFile project. For a new dedicated project, apply it once before use. Only the public client configuration is needed at runtime.
+
+- `pnpm run check:cloud` verifies the configured Auth endpoint and signed-out database restrictions without signing in or writing records.
+- `pnpm run test:cloud` exercises the client and UI against simulated Supabase responses. It sends no email and creates no live users.
+- `pnpm test` includes an isolated Postgres test of the migration and ownership rules.
+
+## Local demo
 
 On the development PC, double-click **Start HealthFile.cmd** or open [HealthFile](http://127.0.0.1:4173/) if the server is already running. The launcher starts a background server on the loopback address and opens the browser. Closing the browser leaves the server available. Running the launcher again reuses it.
 
@@ -49,6 +66,6 @@ Chrome must be installed for the browser suite. Set CHROME_CHANNEL to msedge to 
 - React, TypeScript and Vite serve the interface. Node and SQLite store the profiles, record details and original files in the ignored `.healthfile/trial.sqlite` database. Do not share that folder. The Node API checks record ownership. Passwords use salted scrypt hashes. A local session cookie identifies the active profile.
 - Up to ten JPEG, PNG or WebP images, or a single unlocked PDF of up to 40 pages, are supported per record. The combined limit is 15 MB. Reordering and rotation affect presentation. Downloads preserve the original bytes. Each photo can be downloaded individually.
 - PDF.js reads available PDF text. Tesseract.js runs in the browser on images and scanned pages. The worker, English model, fonts and scripts are bundled locally. Suggestions use simple rules. They can miss details or be wrong, particularly with handwriting. Review each one. The app does not interpret prescriptions, medicines or results.
-- The current build uses the local API in place of the proposed cloud services. There is no paid API, remote synchronization, automated backup, or public deployment. The loopback link only works on the computer running the server. Phone-sized browser testing does not establish real phone camera compatibility.
+- The local demo uses its own API. Neither launcher publishes a website or provides automatic backups. The loopback links only work on the computer running the server. Phone-sized browser testing does not establish real phone camera compatibility.
 
 Before any real-data pilot, address the privacy, security, recovery, hosting and jurisdiction decisions in [the project plan](PROJECT_PLAN.md).
