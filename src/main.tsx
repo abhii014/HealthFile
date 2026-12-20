@@ -813,6 +813,8 @@ function App() {
           mode={panel as 'add' | 'scan' | 'view' | 'edit'}
           doc={selected}
           preset={preset}
+          records={rows}
+          viewExisting={(record) => open('view', record)}
           member={member}
           change={update}
           remove={remove}

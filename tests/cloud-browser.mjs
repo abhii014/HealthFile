@@ -39,6 +39,8 @@ const user = {
 const errors = []
 let member = null
 let scans = 0
+let infoRequests = 0
+let uploads = 0
 const scanner = createScanner(
   { url: cloud.url, anonKey: 'public-test', groqKey: 'test-only' },
   async (endpoint, options) => {
@@ -214,6 +216,10 @@ await page.route(cloud.url + '/**', async (route) => {
     return send(req.headers().accept?.includes('vnd.pgrst.object') ? row : row ? [row] : [])
   }
   if (path.includes('/storage/v1/object/')) {
+    if (path.includes('/object/info/')) {
+      infoRequests++
+      return send({ size: original.length })
+    }
     if (method === 'DELETE') {
       original = false
       return send([])
@@ -225,6 +231,7 @@ await page.route(cloud.url + '/**', async (route) => {
         headers: { 'access-control-allow-origin': url },
       })
     if (method === 'POST') {
+      uploads++
       const data = await new Response(req.postDataBuffer(), {
         headers: { 'content-type': req.headers()['content-type'] },
       }).formData()
@@ -348,9 +355,22 @@ try {
   assert.equal(row.clinic, 'User correction')
   assert.equal(row.document_date, '2026-05-14')
   assert.equal(row.member_id, member.id)
+  assert.match(row.files[0].sha256, /^[a-f0-9]{64}$/)
+  const beforeDuplicates = uploads
   assert(!JSON.stringify(row).includes('5678'))
+  const reupload = () =>
+    page.locator('input[multiple]').setInputFiles({
+      name: 'renamed.png',
+      mimeType: 'image/png',
+      buffer: original,
+    })
   await page.reload()
   await page.getByText('Your archive is ready').waitFor()
+  await click('Add record')
+  await reupload()
+  await page.getByRole('button', { name: 'Save now' }).waitFor()
+  await click('Close')
+  await click('Discard')
   await click('Doctors')
   await page.getByText('No doctors yet').waitFor()
   await page.getByRole('combobox', { name: 'Records for' }).selectOption(member.id)
@@ -360,6 +380,26 @@ try {
   assert.match(await cards.innerText(), /User correction/)
   await click('Records')
   await page.locator('article').waitFor()
+  await click('Scan document')
+  await optIn.check()
+  await reupload()
+  await page.getByText('Already in this profile').waitFor()
+  assert.equal(scans, 2)
+  assert.equal(uploads, beforeDuplicates)
+  assert.equal(infoRequests, 0)
+  await page.screenshot({ path: 'test-results/duplicate-mobile.png' })
+  await click('Cancel upload')
+  await click('Close')
+  delete row.files[0].sha256
+  await page.reload()
+  await page.getByRole('combobox', { name: 'Records for' }).selectOption(member.id)
+  await click('Add record')
+  await reupload()
+  await click('Open saved record')
+  await page.getByRole('button', { name: 'Edit details' }).waitFor()
+  await click('Close')
+  assert.equal(infoRequests, 1)
+  assert.equal(uploads, beforeDuplicates)
   await click('Family profiles')
   await page.screenshot({ path: 'test-results/family-mobile.png' })
   await click('Edit profile for Mira')

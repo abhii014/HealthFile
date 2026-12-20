@@ -781,6 +781,29 @@ dialog h2 {
 .pad {
   padding: 26px;
 }
+.duplicate-check h3 {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  color: #885213;
+}
+.duplicate-check p,
+.duplicate-check small {
+  display: block;
+  line-height: 1.5;
+  margin: 8px 0;
+}
+.duplicate-match {
+  background: #f5f8ff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  margin: 16px 0;
+  overflow-wrap: anywhere;
+}
+.duplicate-match .link {
+  min-height: 36px;
+}
 .pad .actions {
   margin-top: 22px;
   justify-content: flex-end;

@@ -116,7 +116,7 @@ export function app(database, cloud = null) {
       added,
       Date.now(),
       JSON.stringify(d),
-      JSON.stringify(files.map(({ mime, angle }) => ({ mime, angle }))),
+      JSON.stringify(files.map(({ mime, angle, bytes }) => ({ mime, angle, sha256: digest(bytes) }))),
       memberId,
     )
     files.forEach((file, i) => run('INSERT INTO originals VALUES(?,?,?)', id, i, file.bytes))

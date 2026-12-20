@@ -16,7 +16,7 @@ export type Doc = Details & {
   member_id: string | null
   added: string
   created: number
-  files: { mime: string; angle: number }[]
+  files: { mime: string; angle: number; sha256?: string }[]
 }
 export type Library = { user: Person; members: Member[]; records: Doc[] }
 export const blank: Details = {

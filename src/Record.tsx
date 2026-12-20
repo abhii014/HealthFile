@@ -13,6 +13,7 @@ import {
   Minus,
   Plus,
   FilePlus2,
+  Copy,
   Pencil,
   ChevronLeft,
   ChevronRight,
@@ -25,8 +26,11 @@ import { readPages, readWithGroq, scan, type Doctor, type Page, type Source } fr
 import { printedDate } from './extract.mjs'
 import type { Member } from './api'
 import type { DoctorEntry } from './directory'
+import { checkFiles, fingerprint, type Matches } from './duplicates'
 
 type Props = {
+  records: Doc[]
+  viewExisting: (record: Doc) => void
   doc?: Doc
   preset?: DoctorEntry
   member?: Member
@@ -80,7 +84,18 @@ function Preview({ page, zoom }: { page: Page; zoom: number }) {
   )
 }
 
-export function RecordDialog({ doc, member, preset, mode, close, change, remove, notice }: Props) {
+export function RecordDialog({
+  doc,
+  member,
+  preset,
+  mode,
+  close,
+  change,
+  remove,
+  notice,
+  records,
+  viewExisting,
+}: Props) {
   const [saved, setSaved] = useState(doc)
   const [d, setD] = useState<Details>(
     () =>
@@ -99,6 +114,12 @@ export function RecordDialog({ doc, member, preset, mode, close, change, remove,
   const [error, setError] = useState('')
   const [id] = useState(() => doc?.id || crypto.randomUUID())
   const [files, setFiles] = useState<Source[]>([])
+  const [pending, setPending] = useState<{
+    next: Source[]
+    scan: 'ai' | 'local' | null
+    result?: Matches
+  }>()
+  const checking = useRef<AbortController | null>(null)
   const [pages, setPages] = useState<Page[]>([])
   const [pos, setPos] = useState(0)
   const [zoom, setZoom] = useState(100)
@@ -172,7 +193,13 @@ export function RecordDialog({ doc, member, preset, mode, close, change, remove,
       cleanup?.()
     }
   }, [files])
-  useEffect(() => () => controller.current?.abort(), [])
+  useEffect(
+    () => () => {
+      controller.current?.abort()
+      checking.current?.abort()
+    },
+    [],
+  )
   useEffect(() => {
     if (autoRead && pages.length) {
       setAutoRead(null)
@@ -209,9 +236,7 @@ export function RecordDialog({ doc, member, preset, mode, close, change, remove,
     ctx.fillText('FICTIONAL SAMPLE ONLY', 72, 1120)
     canvas.toBlob((blob) => {
       if (blob) {
-        updateFiles([{ blob, angle: 0 }])
-        setAutoRead(useAI ? 'ai' : 'local')
-        setUseAI(false)
+        void checkUpload([{ blob, angle: 0 }], useAI ? 'ai' : 'local')
       }
     })
   }
@@ -248,9 +273,50 @@ export function RecordDialog({ doc, member, preset, mode, close, change, remove,
       return setError('Use one PDF or a group of photos per record.')
     if (next.length > 10 || next.reduce((total, f) => total + f.blob.size, 0) > 15 * 1024 * 1024)
       return setError('Select up to 10 photos or one PDF, up to 15 MB total.')
+    void checkUpload(next, cloudMode && !files.length && useAI ? 'ai' : null)
+  }
+  function cancelUpload() {
+    checking.current?.abort()
+    setPending(undefined)
+  }
+  function acceptUpload(next: Source[], scan: 'ai' | 'local' | null) {
+    setPending(undefined)
+    if (next.length === files.length) return
     updateFiles(next, files.length)
-    if (cloudMode && !files.length && useAI) setAutoRead('ai')
+    setAutoRead(scan)
     setUseAI(false)
+  }
+  async function checkUpload(next: Source[], scan: 'ai' | 'local' | null) {
+    checking.current?.abort()
+    const ctrl = new AbortController()
+    checking.current = ctrl
+    setError('')
+    setPending({ next, scan })
+    try {
+      const result = await checkFiles(
+        next,
+        files.length,
+        records,
+        async (record, index, sizes) => {
+          const path = 'records/' + record.id + '/' + index
+          if (cloudMode) {
+            const size = await api(path, 'HEAD')
+            if (Number.isFinite(size) && !sizes.has(size)) return { size }
+          }
+          ctrl.signal.throwIfAborted()
+          const blob: Blob = await api(path, 'GET', undefined, true)
+          return { size: blob.size, sha256: await fingerprint(blob) }
+        },
+        ctrl.signal,
+      )
+      if (ctrl.signal.aborted) return
+      if (result.repeats.length || result.saved.length || result.incomplete)
+        setPending({ next, scan, result })
+      else acceptUpload(next, scan)
+    } catch {
+      if (!ctrl.signal.aborted)
+        setPending({ next, scan, result: { repeats: [], saved: [], incomplete: true } })
+    }
   }
   function move(direction: number) {
     const next = [...files]
@@ -424,10 +490,16 @@ export function RecordDialog({ doc, member, preset, mode, close, change, remove,
             ? 'Scan document'
             : 'Add record'
       }
-      wide={files.length > 0 || !!saved}
+      wide={!pending && (files.length > 0 || !!saved)}
       lock={!!busy}
       close={() =>
-        confirm ? setConfirm('') : changed || (!saved && files.length) ? setConfirm('discard') : close()
+        pending
+          ? cancelUpload()
+          : confirm
+            ? setConfirm('')
+            : changed || (!saved && files.length)
+              ? setConfirm('discard')
+              : close()
       }
     >
       <div className="filing-for">
@@ -461,7 +533,85 @@ export function RecordDialog({ doc, member, preset, mode, close, change, remove,
           {error} {doc && !files.length && <button onClick={() => setRetry(retry + 1)}>Retry</button>}
         </div>
       )}
-      {confirm ? (
+      {pending ? (
+        <section className="pad duplicate-check">
+          {!pending.result ? (
+            <p role="status">Checking for duplicates…</p>
+          ) : (
+            <>
+              <h3 role="alert">
+                <Copy />{' '}
+                {pending.result.saved.length
+                  ? 'Already in this profile'
+                  : pending.result.repeats.length
+                    ? 'Repeated photos'
+                    : 'Duplicate check incomplete'}
+              </h3>
+              {pending.result.saved.map(({ record, pages }) => (
+                <div className="duplicate-match" key={record.id}>
+                  <b>{titleOf(record)}</b>
+                  <small>
+                    {record.doctor && record.doctor + ' · '}Added {format(record.added)}
+                  </small>
+                  <p>
+                    {pending.next.length === 1
+                      ? 'This file is already in this record.'
+                      : (pages.length === 1
+                          ? 'This record contains photo '
+                          : 'This record contains photos ') +
+                        pages.join(', ') +
+                        ' from your upload.'}
+                  </p>
+                  {!files.length && (
+                    <button className="link" onClick={() => viewExisting(record)}>
+                      Open saved record <ArrowRight />
+                    </button>
+                  )}
+                </div>
+              ))}
+              {!!pending.result.repeats.length && (
+                <>
+                  <p>
+                    {pending.result.repeats.length === 1
+                      ? 'Photo ' +
+                        pending.result.repeats[0] +
+                        ' repeats an earlier photo in this upload.'
+                      : 'Photos ' +
+                        pending.result.repeats.join(', ') +
+                        ' repeat earlier photos in this upload.'}
+                  </p>
+                  <button
+                    className="secondary block"
+                    onClick={() =>
+                      acceptUpload(
+                        pending.next.filter((_, i) => !pending.result!.repeats.includes(i + 1)),
+                        pending.scan,
+                      )
+                    }
+                  >
+                    Remove repeated photos
+                  </button>
+                </>
+              )}
+              {pending.result.incomplete && (
+                <p>Some files could not be checked. You can still continue.</p>
+              )}
+              {pending.scan === 'ai' && (
+                <small>Continuing sends the first page to Groq for the scan you selected.</small>
+              )}
+              <button
+                className="secondary block"
+                onClick={() => acceptUpload(pending.next, pending.scan)}
+              >
+                Continue anyway
+              </button>
+            </>
+          )}
+          <button className="link block" onClick={cancelUpload}>
+            Cancel upload
+          </button>
+        </section>
+      ) : confirm ? (
         <section className="pad">
           <h3>
             {confirm === 'download'

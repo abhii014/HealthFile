@@ -1,4 +1,5 @@
 import { createClient, type User } from '@supabase/supabase-js'
+import { fingerprint } from './duplicates'
 import { localDay, profile, type Doc, type Library, type Member } from './api'
 
 const table = 'healthfile_records'
@@ -98,7 +99,13 @@ export function connectCloud(config: { url: string; key: string }) {
       !source.every((item): item is File => typeof item !== 'string' && item.size > 0)
     )
       throw Error('Choose 1–10 files.')
-    const layout = source.map((blob, i) => ({ mime: blob.type, angle: Number(angles[i] || 0) }))
+    const layout = await Promise.all(
+      source.map(async (blob, i) => ({
+        mime: blob.type,
+        angle: Number(angles[i] || 0),
+        sha256: await fingerprint(blob),
+      })),
+    )
     const lookup = async () => {
       const { data, error } = await client
         .from(table)
@@ -238,6 +245,10 @@ export function connectCloud(config: { url: string; key: string }) {
     if (!match) throw Error('Unavailable in the Supabase trial.')
     const [, id, index] = match
     if (method === 'POST' && body instanceof FormData) return upload(uid, id, body)
+    if (method === 'HEAD' && index !== undefined) {
+      const info = checked(await files.info([uid, id, index].join('/')))
+      return Number(info.size ?? info.metadata?.size)
+    }
     if (method === 'GET' && index !== undefined)
       return checked(await files.download([uid, id, index].join('/')))
     if (method === 'PATCH') {

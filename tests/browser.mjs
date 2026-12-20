@@ -138,6 +138,8 @@ try {
     mimeType: 'application/pdf',
     buffer: await (await import('node:fs/promises')).readFile(sample),
   })
+  await page.getByText('Already in this profile').waitFor()
+  await click('Continue anyway')
   assert.equal(await field('Doctor').inputValue(), 'Dr. Maya Patel')
   assert.equal(await field('Clinic or lab').inputValue(), 'Willow Family Clinic')
   assert.equal(await field('Address').inputValue(), '18 Willow Street, Brookfield')
@@ -227,6 +229,16 @@ try {
   await click('Close')
   await page.reload()
   await button('Test report').waitFor()
+  await click('Add record')
+  await page.locator('input[multiple]').setInputFiles({
+    name: 'renamed.pdf',
+    mimeType: 'application/pdf',
+    buffer: await (await import('node:fs/promises')).readFile(sample),
+  })
+  await click('Open saved record')
+  await dialog.getByText('Test report', { exact: true }).waitFor()
+  await click('Close')
+  assert.equal(await page.locator('article').count(), 1)
   console.log('Passed account, save now, PDF recognition and reload')
   const data = await page.evaluate(() => {
     const c = document.createElement('canvas')
@@ -266,6 +278,11 @@ try {
   await dialog.waitFor({ state: 'hidden' })
   await click('Add record')
   await page.locator('input[multiple]').setInputFiles([pic, { ...pic, name: 'second.png' }])
+  await click('Remove repeated photos')
+  await page.getByText('1 / 1').waitFor()
+  await page.locator('input[multiple]').setInputFiles(pic)
+  await click('Continue anyway')
+  await click('Previous page')
   await page.locator('canvas').waitFor()
   await page.getByTitle('Rotate').click()
   await page.locator('canvas').waitFor()

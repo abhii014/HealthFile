@@ -16,6 +16,14 @@ The deployment is managed through [the HealthFile Vercel project](https://vercel
 - To enable direct signup for this test project, open [Supabase sign-in settings](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/providers), allow new signups, disable **Confirm email** and save. Run `pnpm run check:cloud` and check for `Email confirmation required: false`. Both hosted and local cloud builds use this setting.
 - Direct signup lets anyone with the link register an unused address without proving ownership. Use only sample records. Before any real use, verify email ownership, review accounts created during the trial and configure [allowed redirect URLs](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/url-configuration).
 
+## Duplicate detection
+
+When you choose a PDF or photos, HealthFile checks the files against the selected profile and looks for repeated photos in the same upload. A match pauses any automatic scan. You can open a saved record from a fresh upload, remove repeated photos, cancel, or select **Continue anyway** to keep a copy. Nothing is deleted automatically.
+
+The check compares file bytes. Renaming a file still triggers the warning. A new photo, crop or re-export may go undetected. Refresh to include records recently added on another device.
+
+New uploads store a SHA-256 fingerprint per file in the existing record metadata. For older cloud files of the same type, the browser checks file sizes and downloads potential matches to compare. Those results stay in memory for the current library. If any checks fail, the app warns you before continuing.
+
 ## Doctor directory
 
 Choose a family profile and open **Doctors**. Search by doctor, clinic or address, or choose **Latest document** to see the most recent dated records first. Open a doctor to see related records. **Add record** there fills in the doctor and clinic. It also fills in the address if there's only one known address. Check those fields against the new document before saving.
