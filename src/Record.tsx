@@ -24,9 +24,11 @@ import { Dialog, Select, StarButton, TypeIcon } from './ui'
 import { readPages, readWithGroq, scan, type Doctor, type Page, type Source } from './files'
 import { printedDate } from './extract.mjs'
 import type { Member } from './api'
+import type { DoctorEntry } from './directory'
 
 type Props = {
   doc?: Doc
+  preset?: DoctorEntry
   member?: Member
   mode: 'view' | 'edit' | 'add' | 'scan'
   close: () => void
@@ -78,10 +80,21 @@ function Preview({ page, zoom }: { page: Page; zoom: number }) {
   )
 }
 
-export function RecordDialog({ doc, member, mode, close, change, remove, notice }: Props) {
+export function RecordDialog({ doc, member, preset, mode, close, change, remove, notice }: Props) {
   const [saved, setSaved] = useState(doc)
-  const [d, setD] = useState<Details>(doc || blank)
-  const [editing, setEditing] = useState(mode === 'edit')
+  const [d, setD] = useState<Details>(
+    () =>
+      doc ||
+      (preset
+        ? {
+            ...blank,
+            doctor: preset.doctor,
+            clinic: preset.clinic,
+            address: preset.addresses.length === 1 ? preset.addresses[0] : '',
+          }
+        : blank),
+  )
+  const [editing, setEditing] = useState(mode === 'edit' || !!preset)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [id] = useState(() => doc?.id || crypto.randomUUID())
@@ -419,6 +432,7 @@ export function RecordDialog({ doc, member, mode, close, change, remove, notice 
     >
       <div className="filing-for">
         Record for <b>{member ? member.name : 'Me'}</b>
+        {preset && !saved && d.doctor && <> · {d.doctor}</>}
       </div>
       <input
         type="file"

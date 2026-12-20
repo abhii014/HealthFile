@@ -16,6 +16,14 @@ The deployment is managed through [the HealthFile Vercel project](https://vercel
 - To enable direct signup for this test project, open [Supabase sign-in settings](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/providers), allow new signups, disable **Confirm email** and save. Run `pnpm run check:cloud` and check for `Email confirmation required: false`. Both hosted and local cloud builds use this setting.
 - Direct signup lets anyone with the link register an unused address without proving ownership. Use only sample records. Before any real use, verify email ownership, review accounts created during the trial and configure [allowed redirect URLs](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/url-configuration).
 
+## Doctor directory
+
+Choose a family profile and open **Doctors**. Search by doctor, clinic or address, or choose **Latest document** to see the most recent dated records first. Open a doctor to see related records. **Add record** there fills in the doctor and clinic. It also fills in the address if there's only one known address. Check those fields against the new document before saving.
+
+The directory uses confirmed record details for the selected profile. If a doctor is missing, open the record, enter the doctor's name and choose **Save details**. A scan suggestion alone never creates a directory entry. Editing, moving or deleting a record updates the directory automatically.
+
+Matching names at different clinics appear separately. A missing clinic stays separate from a named clinic. Two doctors with the same name at the same clinic can appear together. Check the original document if the identity is unclear. The directory uses data already loaded in the browser and makes no additional AI requests.
+
 ## Family profiles
 
 Select **Family profiles → Add family member**, enter a fictional name and optional relationship, then choose **Create profile**. This opens an empty archive for that person. Switch between people using the selector above the records. New sessions and page reloads start at **Me**. Search, filters, stars and the review queue apply to the selected profile.

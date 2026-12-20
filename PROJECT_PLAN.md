@@ -35,6 +35,7 @@ HealthFile should let them save a document while leaving the clinic, then find i
 | Quick save | Tap **Save now** without filling out a form | Show **Uploading**, **Saved to account**, or **Upload failed · Retry**. Confirm success only once the file and record are stored. Offer **Review details** immediately or later. |
 | Review details | Compare suggested fields with the original, correct them, or skip | Tapping a suggestion shows where it came from. Users can enter details even when recognition fails. |
 | Find a record | Search by doctor, clinic, area, title, or tag and filter by type and date | Let users switch between date added and document date. Keep undated records accessible. |
+| Doctor directory | Search confirmed doctors within one profile, open related records and reuse details on a new upload | Group matching names by clinic. Keep historical addresses and leave the address blank when several are known. |
 | Record | Zoom in, open all pages, edit details, export, or delete | Keep the original separate from edits. Preview what will be exported and warn that an exported copy leaves the app. |
 | Account | Create a private profile, sign out, recover access, and manage data | Start with one adult managing their own records. Explain backup, export, and account deletion in plain language. |
 

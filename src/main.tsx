@@ -28,9 +28,12 @@ import {
   Check,
   ArrowLeft,
   MailCheck,
+  Stethoscope,
 } from 'lucide-react'
 import { Dialog, Logo, Select, StarButton, TypeIcon } from './ui'
 import { RecordDialog } from './Record'
+import { Doctors } from './Doctors'
+import type { DoctorEntry } from './directory'
 import { ProfileSelect, FamilyDialog, MoveDialog } from './Family'
 import {
   api,
@@ -46,7 +49,8 @@ import {
 } from './api'
 import './style.css'
 
-const tabs = ['My records', 'Starred', 'Needs details']
+const tabs = ['My records', 'Starred', 'Needs details', 'Doctors']
+const directoryTab = tabs.indexOf('Doctors')
 const sorts = ['Date added', 'Document date', 'Title A–Z']
 const clearFilters = { kind: '', from: '', to: '', by: 'Document date' }
 type Panel =
@@ -78,6 +82,8 @@ function App() {
   const [menu, setMenu] = useState('')
   const [panel, setPanel] = useState<Panel>('')
   const [selected, setSelected] = useState<Doc>()
+  const [preset, setPreset] = useState<DoctorEntry>()
+  const [doctorKey, setDoctorKey] = useState('')
   const [toast, setToast] = useState('')
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
@@ -100,6 +106,7 @@ function App() {
     timer.current = window.setTimeout(() => setToast(''), 3200)
   }
   function open(value: Panel, doc?: Doc) {
+    setPreset(undefined)
     setConfirmation(null)
     setEmail('')
     setMenu('')
@@ -108,6 +115,7 @@ function App() {
     setPanel(value)
   }
   function reset() {
+    setDoctorKey('')
     setSearch('')
     setTab(0)
     setLimit(10)
@@ -128,6 +136,7 @@ function App() {
     setActive(id)
     open('')
     reset()
+    if (tab === directoryTab) setTab(directoryTab)
   }
   useEffect(() => {
     initialize()
@@ -181,7 +190,7 @@ function App() {
   }
   function update(d: Doc) {
     setLib((l) => (l ? { ...l, records: [d, ...l.records.filter((r) => r.id !== d.id)] } : null))
-    if (!rows.some((r) => r.id === d.id)) reset()
+    if (tab !== directoryTab && !rows.some((r) => r.id === d.id)) reset()
   }
   function remove(d: Doc) {
     void act(async () => {
@@ -369,43 +378,46 @@ function App() {
       </main>
     )
   const anyFilters = !!(filters.kind || filters.from || filters.to)
-  const docs = rows
-    .filter((d) => {
-      const date = filters.by === 'Date added' ? d.added : d.date
-      return (
-        (!tab || (tab === 1 ? d.starred : d.review)) &&
-        (!filters.kind || d.kind === filters.kind) &&
-        (!filters.from || date >= filters.from) &&
-        (!filters.to || (date && date <= filters.to)) &&
-        search
-          .toLowerCase()
-          .trim()
-          .split(/\s+/)
-          .every((part) =>
-            [
-              titleOf(d),
-              d.clinic,
-              d.doctor,
-              d.kind,
-              d.address,
-              d.tags,
-              d.date,
-              d.added,
-              format(d.date),
-              format(d.added),
-            ]
-              .join(' ')
-              .toLowerCase()
-              .includes(part),
+  const docs =
+    tab === directoryTab
+      ? []
+      : rows
+          .filter((d) => {
+            const date = filters.by === 'Date added' ? d.added : d.date
+            return (
+              (!tab || (tab === 1 ? d.starred : d.review)) &&
+              (!filters.kind || d.kind === filters.kind) &&
+              (!filters.from || date >= filters.from) &&
+              (!filters.to || (date && date <= filters.to)) &&
+              search
+                .toLowerCase()
+                .trim()
+                .split(/\s+/)
+                .every((part) =>
+                  [
+                    titleOf(d),
+                    d.clinic,
+                    d.doctor,
+                    d.kind,
+                    d.address,
+                    d.tags,
+                    d.date,
+                    d.added,
+                    format(d.date),
+                    format(d.added),
+                  ]
+                    .join(' ')
+                    .toLowerCase()
+                    .includes(part),
+                )
+            )
+          })
+          .sort((a, b) =>
+            sort === sorts[2]
+              ? titleOf(a).localeCompare(titleOf(b))
+              : (sort === sorts[0] ? b.added.localeCompare(a.added) : b.date.localeCompare(a.date)) ||
+                b.created - a.created,
           )
-      )
-    })
-    .sort((a, b) =>
-      sort === sorts[2]
-        ? titleOf(a).localeCompare(titleOf(b))
-        : (sort === sorts[0] ? b.added.localeCompare(a.added) : b.date.localeCompare(a.date)) ||
-          b.created - a.created,
-    )
   const initials = user.name
     .split(' ')
     .filter(Boolean)
@@ -428,7 +440,7 @@ function App() {
           <Logo />
           <nav>
             {tabs.map((s, i) => {
-              const Icon = [Files, Star, Inbox][i]
+              const Icon = [Files, Star, Inbox, Stethoscope][i]
               return (
                 <button
                   key={s}
@@ -503,231 +515,255 @@ function App() {
             <UserPlus /> Family profiles
           </button>
         </div>
-        <section className="hero">
-          <img className="art" src="/archive.svg" alt="" />
-          <div className="intro">
-            <h1>{!tab && member ? 'Family records' : tabs[tab]}</h1>
-            <p>
-              {
-                [
-                  member
-                    ? 'Prescriptions, reports, and scans for this profile.'
-                    : 'Your prescriptions, reports, and scans in one place.',
-                  'Quick access to the records you use most.',
-                  'Review saved documents and add missing details.',
-                ][tab]
-              }
-            </p>
-            <div className="actions">
-              <button className="primary" onClick={() => open('add')}>
-                <Plus />
-                Add record
-              </button>
-              <button className="secondary" onClick={() => open('scan')}>
-                <ScanLine />
-                Scan document
-              </button>
-            </div>
-          </div>
-        </section>
-        <div className="library-title">
-          <h2>
-            {tab ? tabs[tab] : 'All records'} <span>{docs.length}</span>
-          </h2>
-          <div className="trial">
-            <ShieldCheck size={16} />
-            Sample records only
-          </div>
-        </div>
-        <section className="toolbar">
-          <div className="search">
-            <Search size={20} />
-            <input
-              aria-label="Search records"
-              type="search"
-              placeholder="Search by record, doctor, or clinic…"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value)
-                setLimit(10)
+        {tab === directoryTab ? (
+          <>
+            {error && !panel && (
+              <p role="alert" className="error">
+                {error}
+              </p>
+            )}
+            <Doctors
+              key={active}
+              records={rows}
+              doctorKey={doctorKey}
+              select={setDoctorKey}
+              view={(doc) => open('view', doc)}
+              add={(entry) => {
+                open('add')
+                setPreset(entry)
               }}
+              showRecords={reset}
             />
-          </div>
-          <button
-            className={'secondary filter ' + (anyFilters ? 'chosen' : '')}
-            onClick={() => {
-              setDraft(filters)
-              open('filters')
-            }}
-          >
-            <SlidersHorizontal />
-            Filters{anyFilters && ' •'}
-          </button>
-          <div className="pop sorting">
-            <button className="secondary" aria-label="Sort records" onClick={() => toggle('sort')}>
-              <ArrowDownUp />
-              {sort}
-              <ChevronDown size={15} />
-            </button>
-            {menu === 'sort' && (
-              <div className="menu">
-                <small>Sort by</small>
-                {sorts.map((s) => (
+          </>
+        ) : (
+          <>
+            <section className="hero">
+              <img className="art" src="/archive.svg" alt="" />
+              <div className="intro">
+                <h1>{!tab && member ? 'Family records' : tabs[tab]}</h1>
+                <p>
+                  {
+                    [
+                      member
+                        ? 'Prescriptions, reports, and scans for this profile.'
+                        : 'Your prescriptions, reports, and scans in one place.',
+                      'Quick access to the records you use most.',
+                      'Review saved documents and add missing details.',
+                    ][tab]
+                  }
+                </p>
+                <div className="actions">
+                  <button className="primary" onClick={() => open('add')}>
+                    <Plus />
+                    Add record
+                  </button>
+                  <button className="secondary" onClick={() => open('scan')}>
+                    <ScanLine />
+                    Scan document
+                  </button>
+                </div>
+              </div>
+            </section>
+            <div className="library-title">
+              <h2>
+                {tab ? tabs[tab] : 'All records'} <span>{docs.length}</span>
+              </h2>
+              <div className="trial">
+                <ShieldCheck size={16} />
+                Sample records only
+              </div>
+            </div>
+            <section className="toolbar">
+              <div className="search">
+                <Search size={20} />
+                <input
+                  aria-label="Search records"
+                  type="search"
+                  placeholder="Search by record, doctor, or clinic…"
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value)
+                    setLimit(10)
+                  }}
+                />
+              </div>
+              <button
+                className={'secondary filter ' + (anyFilters ? 'chosen' : '')}
+                onClick={() => {
+                  setDraft(filters)
+                  open('filters')
+                }}
+              >
+                <SlidersHorizontal />
+                Filters{anyFilters && ' •'}
+              </button>
+              <div className="pop sorting">
+                <button className="secondary" aria-label="Sort records" onClick={() => toggle('sort')}>
+                  <ArrowDownUp />
+                  {sort}
+                  <ChevronDown size={15} />
+                </button>
+                {menu === 'sort' && (
+                  <div className="menu">
+                    <small>Sort by</small>
+                    {sorts.map((s) => (
+                      <button
+                        key={s}
+                        onClick={() => {
+                          setSort(s)
+                          setMenu('')
+                        }}
+                      >
+                        {s}
+                        {s === sort && <Check />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="switch">
+                {[List, LayoutGrid].map((Icon, i) => (
                   <button
-                    key={s}
-                    onClick={() => {
-                      setSort(s)
-                      setMenu('')
-                    }}
+                    aria-label={i ? 'Grid view' : 'List view'}
+                    aria-pressed={grid === !!i}
+                    key={i}
+                    onClick={() => setGrid(!!i)}
                   >
-                    {s}
-                    {s === sort && <Check />}
+                    <Icon />
                   </button>
                 ))}
               </div>
-            )}
-          </div>
-          <div className="switch">
-            {[List, LayoutGrid].map((Icon, i) => (
-              <button
-                aria-label={i ? 'Grid view' : 'List view'}
-                aria-pressed={grid === !!i}
-                key={i}
-                onClick={() => setGrid(!!i)}
-              >
-                <Icon />
+            </section>
+            {anyFilters && (
+              <button className="link clear" onClick={() => setFilters(clearFilters)}>
+                <X />
+                {[
+                  filters.kind,
+                  filters.from || filters.to
+                    ? filters.by + ' ' + (filters.from || 'Any') + ' – ' + (filters.to || 'Any')
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}{' '}
+                · Clear
               </button>
-            ))}
-          </div>
-        </section>
-        {anyFilters && (
-          <button className="link clear" onClick={() => setFilters(clearFilters)}>
-            <X />
-            {[
-              filters.kind,
-              filters.from || filters.to
-                ? filters.by + ' ' + (filters.from || 'Any') + ' – ' + (filters.to || 'Any')
-                : '',
-            ]
-              .filter(Boolean)
-              .join(' · ')}{' '}
-            · Clear
-          </button>
-        )}
-        {error && !panel && (
-          <p role="alert" className="error">
-            {error}
-          </p>
-        )}
-        {docs.length ? (
-          <section aria-label="Records" className={grid ? 'cards' : 'records'}>
-            {!grid && (
-              <div className="line headings">
-                <span>Record name</span>
-                <span>Doctor / Facility</span>
-                <span>Document date</span>
-                <span>Date added</span>
-                <span />
+            )}
+            {error && !panel && (
+              <p role="alert" className="error">
+                {error}
+              </p>
+            )}
+            {docs.length ? (
+              <section aria-label="Records" className={grid ? 'cards' : 'records'}>
+                {!grid && (
+                  <div className="line headings">
+                    <span>Record name</span>
+                    <span>Doctor / Facility</span>
+                    <span>Document date</span>
+                    <span>Date added</span>
+                    <span />
+                  </div>
+                )}
+                {docs.slice(0, limit).map((d, i) => (
+                  <article className="line" key={d.id}>
+                    <div className="docname">
+                      <TypeIcon kind={d.kind} />
+                      <div>
+                        <button className="record-link" onClick={() => open('view', d)}>
+                          {titleOf(d)}
+                        </button>
+                        <small>
+                          {d.kind || 'Unclassified'}
+                          {d.review && <span className="pending">Needs details</span>}
+                        </small>
+                      </div>
+                    </div>
+                    <div className="facility">
+                      <div>{d.doctor || d.clinic || '—'}</div>
+                      {d.doctor && <small>{d.clinic || '—'}</small>}
+                    </div>
+                    <div className="date">
+                      {grid && <CalendarDays />}
+                      {format(d.date)}
+                    </div>
+                    <div className="added">
+                      {grid && 'Added '}
+                      {format(d.added)}
+                    </div>
+                    <div className="end">
+                      <StarButton active={d.starred} toggle={() => star(d)} />
+                      <div className="pop">
+                        <button
+                          aria-label={'Actions for ' + titleOf(d)}
+                          className="icon"
+                          onClick={() => toggle(d.id)}
+                        >
+                          <Ellipsis />
+                        </button>
+                        {menu === d.id && (
+                          <div className={'menu ' + (i >= limit - 1 ? 'above' : '')}>
+                            <button onClick={() => open('view', d)}>
+                              <FolderOpen />
+                              Open record
+                            </button>
+                            <button onClick={() => open('edit', d)}>
+                              <Pencil />
+                              Edit details
+                            </button>
+                            {lib.members.length > 0 && (
+                              <button onClick={() => open('move', d)}>
+                                <FolderInput />
+                                Move record
+                              </button>
+                            )}
+                            <button className="red" onClick={() => open('delete', d)}>
+                              <Trash2 />
+                              Delete
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </section>
+            ) : (
+              <div className="empty">
+                <FolderOpen size={36} />
+                <h3>
+                  {search || anyFilters
+                    ? 'No matches'
+                    : tab === 1
+                      ? 'No starred records'
+                      : tab === 2
+                        ? 'All caught up'
+                        : 'Your archive is ready'}
+                </h3>
+                <p>
+                  {search || anyFilters
+                    ? 'Try another search or remove filters.'
+                    : tab === 1
+                      ? 'Select the star on any record to keep it here.'
+                      : tab === 2
+                        ? 'There are no documents waiting for review.'
+                        : 'Start by adding a fictional prescription or report.'}
+                </p>
+                <button
+                  className="link"
+                  onClick={() => (search || anyFilters || tab ? reset() : open('add'))}
+                >
+                  {search || anyFilters || tab ? 'Show all records' : 'Add a record'}
+                  <ChevronRight />
+                </button>
               </div>
             )}
-            {docs.slice(0, limit).map((d, i) => (
-              <article className="line" key={d.id}>
-                <div className="docname">
-                  <TypeIcon kind={d.kind} />
-                  <div>
-                    <button className="record-link" onClick={() => open('view', d)}>
-                      {titleOf(d)}
-                    </button>
-                    <small>
-                      {d.kind || 'Unclassified'}
-                      {d.review && <span className="pending">Needs details</span>}
-                    </small>
-                  </div>
-                </div>
-                <div className="facility">
-                  <div>{d.doctor || d.clinic || '—'}</div>
-                  {d.doctor && <small>{d.clinic || '—'}</small>}
-                </div>
-                <div className="date">
-                  {grid && <CalendarDays />}
-                  {format(d.date)}
-                </div>
-                <div className="added">
-                  {grid && 'Added '}
-                  {format(d.added)}
-                </div>
-                <div className="end">
-                  <StarButton active={d.starred} toggle={() => star(d)} />
-                  <div className="pop">
-                    <button
-                      aria-label={'Actions for ' + titleOf(d)}
-                      className="icon"
-                      onClick={() => toggle(d.id)}
-                    >
-                      <Ellipsis />
-                    </button>
-                    {menu === d.id && (
-                      <div className={'menu ' + (i >= limit - 1 ? 'above' : '')}>
-                        <button onClick={() => open('view', d)}>
-                          <FolderOpen />
-                          Open record
-                        </button>
-                        <button onClick={() => open('edit', d)}>
-                          <Pencil />
-                          Edit details
-                        </button>
-                        {lib.members.length > 0 && (
-                          <button onClick={() => open('move', d)}>
-                            <FolderInput />
-                            Move record
-                          </button>
-                        )}
-                        <button className="red" onClick={() => open('delete', d)}>
-                          <Trash2 />
-                          Delete
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </article>
-            ))}
-          </section>
-        ) : (
-          <div className="empty">
-            <FolderOpen size={36} />
-            <h3>
-              {search || anyFilters
-                ? 'No matches'
-                : tab === 1
-                  ? 'No starred records'
-                  : tab === 2
-                    ? 'All caught up'
-                    : 'Your archive is ready'}
-            </h3>
-            <p>
-              {search || anyFilters
-                ? 'Try another search or remove filters.'
-                : tab === 1
-                  ? 'Select the star on any record to keep it here.'
-                  : tab === 2
-                    ? 'There are no documents waiting for review.'
-                    : 'Start by adding a fictional prescription or report.'}
-            </p>
-            <button
-              className="link"
-              onClick={() => (search || anyFilters || tab ? reset() : open('add'))}
-            >
-              {search || anyFilters || tab ? 'Show all records' : 'Add a record'}
-              <ChevronRight />
-            </button>
-          </div>
-        )}
-        {docs.length > limit && (
-          <button className="secondary more" onClick={() => setLimit(limit + 10)}>
-            Show more records
-            <ChevronDown />
-          </button>
+            {docs.length > limit && (
+              <button className="secondary more" onClick={() => setLimit(limit + 10)}>
+                Show more records
+                <ChevronDown />
+              </button>
+            )}
+          </>
         )}
         <footer>
           HealthFile · {cloudMode ? 'Supabase cloud trial' : 'Local test version'} · Use fictional data
@@ -776,6 +812,7 @@ function App() {
           key={selected?.id || 'new'}
           mode={panel as 'add' | 'scan' | 'view' | 'edit'}
           doc={selected}
+          preset={preset}
           member={member}
           change={update}
           remove={remove}
