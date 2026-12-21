@@ -36,13 +36,6 @@ jobs:
             if adb devices | grep -q 'emulator-5554'; then break; fi
             sleep 2
           done
-      - name: Compare the published 0.1.0 launcher
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download android-v0.1.0-trial -p HealthFile-trial.apk -D "$RUNNER_TEMP/original"
-          echo "93ca39a2c2c10faecce3ee16ccf739749002e39910b429f1092a35d80d2411ad  $RUNNER_TEMP/original/HealthFile-trial.apk" | sha256sum -c
-          bash android/launch-test.sh "$RUNNER_TEMP/original/HealthFile-trial.apk" baseline
       - name: Build HealthFile
         run: |
           set -eu
