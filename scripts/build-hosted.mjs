@@ -1,5 +1,5 @@
 import { build, loadEnv } from 'vite'
-import { copyFile } from 'node:fs/promises'
+import { copyFile, mkdir } from 'node:fs/promises'
 import { validateConfig } from '../supabase-config.mjs'
 import { copyOcrAssets } from './ocr-assets.mjs'
 
@@ -12,5 +12,7 @@ await build({
   define: { 'import.meta.env.HEALTHFILE_CLOUD': JSON.stringify(settings) },
   build: { outDir, emptyOutDir: true },
 })
-for (const name of ['mark.svg', 'archive.svg']) await copyFile('public/' + name, outDir + '/' + name)
+await mkdir(outDir + '/.well-known', { recursive: true })
+for (const name of ['mark.svg', 'archive.svg', 'manifest.webmanifest', '.well-known/assetlinks.json'])
+  await copyFile('public/' + name, outDir + '/' + name)
 await copyOcrAssets(outDir)

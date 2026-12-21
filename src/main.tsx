@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
+  House,
   Files,
   Star,
   Inbox,
@@ -51,6 +52,7 @@ import {
   cloudMode,
 } from './api'
 import './style.css'
+import './mobile.css'
 
 const tabs = ['My records', 'Starred', 'Needs details', 'Doctors', 'My Medicines']
 const medicinesTab = tabs.indexOf('My Medicines')
@@ -77,6 +79,15 @@ function App() {
   const [active, setActive] = useState('')
   const [loaded, setLoaded] = useState(false)
   const [tab, setTab] = useState(0)
+  const [quick, setQuick] = useState(true)
+  function navigate(next: number, home = false) {
+    reset()
+    setTab(next)
+    setQuick(home)
+    setMenu('')
+    if (home) setGrid(false)
+    window.scrollTo(0, 0)
+  }
   const [search, setSearch] = useState('')
   const [filters, setFilters] = useState(clearFilters)
   const [draft, setDraft] = useState(clearFilters)
@@ -144,6 +155,7 @@ function App() {
   }
   function enter(data: Library | null) {
     setActive('')
+    setQuick(true)
     setProfile(data?.user.id || '')
     setLib(data)
     setLoaded(true)
@@ -154,6 +166,7 @@ function App() {
   }
   function switchMember(id: string) {
     setActive(id)
+    setQuick(true)
     open('')
     reset()
     if (tab === directoryTab || tab === medicinesTab) setTab(tab)
@@ -360,7 +373,7 @@ function App() {
           {cloudMode
             ? panel === 'signup'
               ? 'Choose a unique test password. Use this email and password to sign in again.'
-              : 'Use the email and password you chose for HealthFile. Local demo accounts are separate.'
+              : 'Use your HealthFile email and password.'
             : 'Local test accounts only. Use a fictional email and a unique test password. There is no password recovery.'}
         </p>
       )}
@@ -442,8 +455,11 @@ function App() {
     )
   if (!user || !lib)
     return (
-      <main className="center">
+      <main className="center login-screen">
         <div className="login">
+          <div className="welcome-art" aria-hidden="true">
+            <img src="/archive.svg" alt="" />
+          </div>
           <Logo />
           <h2>
             {panel === 'signup'
@@ -521,7 +537,7 @@ function App() {
       <header className="top">
         <div className="shell bar">
           <Logo />
-          <nav>
+          <nav className="desktop-nav" aria-label="Library">
             {tabs.map((s, i) => {
               const Icon = [Files, Star, Inbox, Stethoscope, Pill][i]
               return (
@@ -591,7 +607,46 @@ function App() {
           </div>
         </div>
       </header>
-      <main className="shell home">
+      <nav className="mobile-dock" aria-label="Main">
+        <button aria-current={!tab && quick ? 'page' : undefined} onClick={() => navigate(0, true)}>
+          <House />
+          Home
+        </button>
+        <button
+          aria-label={member ? 'Records' : 'My records'}
+          aria-current={tab < 3 && (tab !== 0 || !quick) ? 'page' : undefined}
+          onClick={() => navigate(0)}
+        >
+          <Files />
+          Records
+        </button>
+        <button
+          className="dock-scan"
+          aria-label={tab < 3 && (tab !== 0 || !quick) ? 'Scan document' : 'Scan'}
+          onClick={() => open('scan')}
+        >
+          <span>
+            <ScanLine />
+          </span>
+          Scan
+        </button>
+        <button
+          aria-label="My Medicines"
+          aria-current={tab === medicinesTab ? 'page' : undefined}
+          onClick={() => navigate(medicinesTab)}
+        >
+          <Pill />
+          Medicines
+        </button>
+        <button
+          aria-current={tab === directoryTab ? 'page' : undefined}
+          onClick={() => navigate(directoryTab)}
+        >
+          <Stethoscope />
+          Doctors
+        </button>
+      </nav>
+      <main className={'shell home' + (quick && !tab ? ' quick-home' : '')}>
         <div className="family-bar">
           <ProfileSelect library={lib} value={active} onSelect={switchMember} disabled={pending} />
           <button className="link" onClick={() => open('family')} disabled={pending}>
@@ -635,6 +690,20 @@ function App() {
           </>
         ) : (
           <>
+            <div className="mobile-views" role="group" aria-label="Record views">
+              <button aria-pressed={tab === 0} onClick={() => navigate(0)}>
+                All
+              </button>
+              <button aria-pressed={tab === 1} onClick={() => navigate(1)}>
+                <Star /> Starred
+              </button>
+              <button aria-pressed={tab === 2} onClick={() => navigate(2)}>
+                Needs details {reviewCount || ''}
+              </button>
+              <button className="mobile-add" aria-label="Add record" onClick={() => open('add')}>
+                <Plus />
+              </button>
+            </div>
             <section className="hero">
               <img className="art" src="/archive.svg" alt="" />
               <div className="intro">
@@ -664,8 +733,13 @@ function App() {
             </section>
             <div className="library-title">
               <h2>
-                {tab ? tabs[tab] : 'All records'} <span>{docs.length}</span>
+                <span className="full-label">{tab ? tabs[tab] : 'All records'}</span>
+                <span className="quick-label">{search ? 'Search results' : 'Recent records'}</span>{' '}
+                <span>{docs.length}</span>
               </h2>
+              <button className="link mobile-all" onClick={() => navigate(0)}>
+                View all <ChevronRight />
+              </button>
               <div className="trial">
                 <ShieldCheck size={16} />
                 Sample records only
@@ -677,7 +751,7 @@ function App() {
                 <input
                   aria-label="Search records"
                   type="search"
-                  placeholder="Search by record, doctor, or clinic…"
+                  placeholder="Find a record, doctor or medicine"
                   value={search}
                   onChange={(e) => {
                     setSearch(e.target.value)
@@ -732,6 +806,9 @@ function App() {
                 ))}
               </div>
             </section>
+            <div className="mobile-trial">
+              <ShieldCheck /> Fictional records only
+            </div>
             {anyFilters && (
               <button className="link clear" onClick={() => setFilters(clearFilters)}>
                 <X />

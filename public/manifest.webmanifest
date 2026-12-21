@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "HealthFile",
+  "short_name": "HealthFile",
+  "description": "Organize fictional prescriptions and reports by family profile.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    {
+      "src": "/mark.svg",
+      "type": "image/svg+xml",
+      "sizes": "any",
+      "purpose": "any"
+    }
+  ]
+}

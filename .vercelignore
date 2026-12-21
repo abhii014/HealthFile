@@ -15,6 +15,9 @@
 !public
 !public/mark.svg
 !public/archive.svg
+!public/manifest.webmanifest
+!public/.well-known
+!public/.well-known/assetlinks.json
 !scripts
 !scripts/ocr-assets.mjs
 !scripts/build-hosted.mjs
