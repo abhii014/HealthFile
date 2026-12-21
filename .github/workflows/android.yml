@@ -1,0 +1,44 @@
+name: Android trial
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Build HealthFile
+        run: |
+          set -eu
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          curl -fsSL --retry 2 https://services.gradle.org/distributions/gradle-8.13-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          echo "20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78  $RUNNER_TEMP/gradle.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/gradle-8.13/bin/gradle" -p android --no-daemon assembleRelease
+      - name: Sign and verify private trial
+        run: |
+          set -eu
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir trial
+          export TRIAL_PASSWORD="$(openssl rand -hex 24)"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/trial.p12" -alias trial -storepass:env TRIAL_PASSWORD -keypass:env TRIAL_PASSWORD -keyalg RSA -keysize 3072 -validity 730 -dname "CN=HealthFile Trial"
+          apk=trial/HealthFile-trial.apk
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/trial.p12" --ks-pass env:TRIAL_PASSWORD --out "$apk" android/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/check"
+          "$tools/aapt" dump badging "$apk" | grep -E '^(package:|sdkVersion|targetSdkVersion|launchable-activity)'
+          grep 'certificate SHA-256 digest:' "$RUNNER_TEMP/check" | head -1 | awk '{print $NF}' > trial/certificate.txt
+          (cd trial && sha256sum HealthFile-trial.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: HealthFile-Android
+          path: |
+            trial/HealthFile-trial.apk
+            trial/certificate.txt
+            trial/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
