@@ -11,11 +11,15 @@ Transcribe only clearly printed text. Omit all handwriting, patient identifiers,
 medical advice and interpretation. Use null for unclear or missing fields. Return JSON:
 {"clinic_name":null,"postal_address":null,"doctors":[{"name":null,"registration_number":null,
 "qualifications":null,"phone_numbers":[]}],"document_date":null,"document_type":null,
-"medicines":[{"name":null,"dosage":null,"timing":null,"duration":null}],
+"medicines":[{"name":null,"dosage":null,"timing":null,"food":null,"duration":null}],
 "labs":[{"name":null,"value":null,"unit":null,"range":null}]}.
 Use empty arrays when absent. Copy at most 12 medicine and lab rows total in printed order.
 Only include prescriptions with a clearly printed medicine name. Keep printed strength with the
-name. Copy dose, timing and duration exactly as given including abbreviations. Never expand,
+name. Copy dose, timing and duration exactly as given including abbreviations.
+In food, copy only explicit printed meal instructions for that medicine, verbatim
+(including any interval, e.g. "30 min before breakfast"). Keep schedule text in timing.
+If missing, handwritten, ambiguous or not clearly linked to that medicine, use null.
+Never infer food instructions from a medicine, an abbreviation or a nearby row. Never expand,
 correct, calculate or infer. Omit any uncertain details. Never guess from a brand name.
 Only include lab tests with a legible test name and actual result in the same row. Copy result,
 unit and reference range as separate strings. Preserve decimal points, signs, inequality symbols
@@ -53,6 +57,7 @@ function transcriptions(data: Record<string, unknown>) {
               name,
               dosage: text(row.dosage, 100),
               timing: text(row.timing, 100),
+              food: text(row.food, 100),
               duration: text(row.duration, 100),
             }
           : { kind, name, value, unit: text(row.unit, 100), range: text(row.range, 100) }

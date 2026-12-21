@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { Check, FlaskConical, Pill, Plus, Trash2 } from 'lucide-react'
 import { fields, sameEntry, type Entry } from './entries'
 import './entries.css'
@@ -25,6 +26,7 @@ function Summary({ entry }: { entry: Entry }) {
 }
 
 function Inputs({ entry, change }: { entry: Entry; change: (entry: Entry) => void }) {
+  const foodOptions = useId()
   return (
     <div className="entry-inputs">
       {Object.entries(fields[entry.kind]).map(([key, label]) => {
@@ -36,9 +38,19 @@ function Inputs({ entry, change }: { entry: Entry; change: (entry: Entry) => voi
               value={entry[key] || ''}
               required={required}
               maxLength={100}
-              placeholder={required ? 'Required' : 'Optional'}
+              list={key === 'food' ? foodOptions : undefined}
+              placeholder={
+                key === 'food' ? 'As written, if specified' : required ? 'Required' : 'Optional'
+              }
               onChange={(event) => change({ ...entry, [key]: event.target.value })}
             />
+            {key === 'food' && (
+              <datalist id={foodOptions}>
+                <option value="Before food" />
+                <option value="After food" />
+                <option value="With food" />
+              </datalist>
+            )}
           </label>
         )
       })}
@@ -153,7 +165,10 @@ export function EditEntries({ entries, change, drafts, setDrafts, showPage }: Pr
             type="button"
             className="link"
             onClick={() =>
-              change([...entries, { kind: 'medicine', name: '', dosage: '', timing: '', duration: '' }])
+              change([
+                ...entries,
+                { kind: 'medicine', name: '', dosage: '', timing: '', food: '', duration: '' },
+              ])
             }
           >
             <Plus />

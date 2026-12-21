@@ -149,7 +149,7 @@ dialog header {
 }
 nav {
   display: flex;
-  gap: 32px;
+  gap: clamp(12px, 1.4vw, 22px);
   height: 100%;
 }
 nav button {
@@ -1097,7 +1097,7 @@ fieldset {
     transform: rotate(360deg);
   }
 }
-@media (min-width: 761px) and (max-width: 1100px) {
+@media (min-width: 761px) and (max-width: 1180px) {
   nav {
     gap: 12px;
   }
@@ -1148,6 +1148,11 @@ fieldset {
   }
   .cards {
     grid-template-columns: repeat(2, 1fr);
+  }
+}
+@media (min-width: 761px) and (max-width: 920px) {
+  nav button svg {
+    display: none;
   }
 }
 @media (max-width: 760px) {
@@ -1391,6 +1396,37 @@ fieldset {
   }
   .drop button {
     font-size: 12px;
+  }
+}
+/* Keep every section reachable without a horizontal swipe on narrow displays. */
+@media (max-width: 620px) {
+  .bar nav {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    height: 66px;
+  }
+  .bar nav button {
+    flex-direction: column;
+    gap: 4px;
+    font-size: clamp(11px, 2.9vw, 12px);
+    line-height: 1.18;
+    justify-content: flex-start;
+    padding: 6px 0 0;
+  }
+  .bar nav button svg {
+    display: block;
+    width: 19px;
+    height: 19px;
+  }
+  .bar nav .badge {
+    position: absolute;
+    top: 0;
+    left: 55%;
+    font-size: 10px;
+    padding: 1px 4px;
+  }
+  .bar nav .nav-label {
+    overflow-wrap: anywhere;
   }
 }
 @media (max-width: 380px) {

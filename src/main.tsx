@@ -29,10 +29,12 @@ import {
   ArrowLeft,
   MailCheck,
   Stethoscope,
+  Pill,
 } from 'lucide-react'
 import { Dialog, Logo, Select, StarButton, TypeIcon } from './ui'
 import { RecordDialog } from './Record'
 import { PasswordReset, type PasswordScreen } from './PasswordReset'
+import { Medicines } from './Medicines'
 import { Doctors } from './Doctors'
 import type { DoctorEntry } from './directory'
 import { ProfileSelect, FamilyDialog, MoveDialog } from './Family'
@@ -50,7 +52,8 @@ import {
 } from './api'
 import './style.css'
 
-const tabs = ['My records', 'Starred', 'Needs details', 'Doctors']
+const tabs = ['My records', 'Starred', 'Needs details', 'Doctors', 'My Medicines']
+const medicinesTab = tabs.indexOf('My Medicines')
 const directoryTab = tabs.indexOf('Doctors')
 const sorts = ['Date added', 'Document date', 'Title A–Z']
 const clearFilters = { kind: '', from: '', to: '', by: 'Document date' }
@@ -153,7 +156,7 @@ function App() {
     setActive(id)
     open('')
     reset()
-    if (tab === directoryTab) setTab(directoryTab)
+    if (tab === directoryTab || tab === medicinesTab) setTab(tab)
   }
   useEffect(() => {
     initialize()
@@ -213,7 +216,7 @@ function App() {
   }
   function update(d: Doc) {
     setLib((l) => (l ? { ...l, records: [d, ...l.records.filter((r) => r.id !== d.id)] } : null))
-    if (tab !== directoryTab && !rows.some((r) => r.id === d.id)) reset()
+    if (tab !== directoryTab && tab !== medicinesTab && !rows.some((r) => r.id === d.id)) reset()
   }
   function remove(d: Doc) {
     void act(async () => {
@@ -458,7 +461,7 @@ function App() {
     )
   const anyFilters = !!(filters.kind || filters.from || filters.to)
   const docs =
-    tab === directoryTab
+    tab === directoryTab || tab === medicinesTab
       ? []
       : rows
           .filter((d) => {
@@ -520,7 +523,7 @@ function App() {
           <Logo />
           <nav>
             {tabs.map((s, i) => {
-              const Icon = [Files, Star, Inbox, Stethoscope][i]
+              const Icon = [Files, Star, Inbox, Stethoscope, Pill][i]
               return (
                 <button
                   key={s}
@@ -532,7 +535,7 @@ function App() {
                   }}
                 >
                   <Icon />
-                  {member && i === 0 ? 'Records' : s}
+                  <span className="nav-label">{member && i === 0 ? 'Records' : s}</span>
                   {i === 2 && reviewCount > 0 && <span className="badge">{reviewCount}</span>}
                 </button>
               )
@@ -595,7 +598,22 @@ function App() {
             <UserPlus /> Family profiles
           </button>
         </div>
-        {tab === directoryTab ? (
+        {tab === medicinesTab ? (
+          <>
+            {error && !panel && (
+              <p role="alert" className="error">
+                {error}
+              </p>
+            )}
+            <Medicines
+              key={active}
+              records={rows}
+              view={(doc) => open('view', doc)}
+              add={() => open('scan')}
+              showRecords={reset}
+            />
+          </>
+        ) : tab === directoryTab ? (
           <>
             {error && !panel && (
               <p role="alert" className="error">

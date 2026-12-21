@@ -89,7 +89,14 @@ test('transcriptions keep printed units, decimal places and signs without copyin
   const result = normalize({
     doctors: [],
     medicines: [
-      { name: 'DemoMed', dosage: '1 tablet', timing: '0-1-0', duration: null, advice: 'secret' },
+      {
+        name: 'DemoMed',
+        dosage: '1 tablet',
+        timing: '0-1-0',
+        food: '30 min before lunch',
+        duration: null,
+        advice: 'secret',
+      },
       { name: null, dosage: '5 mg' },
     ],
     labs: [
@@ -100,12 +107,35 @@ test('transcriptions keep printed units, decimal places and signs without copyin
     ],
   })
   assert.deepEqual(result.entries, [
-    { kind: 'medicine', name: 'DemoMed', dosage: '1 tablet', timing: '0-1-0', duration: '' },
+    {
+      kind: 'medicine',
+      name: 'DemoMed',
+      dosage: '1 tablet',
+      timing: '0-1-0',
+      food: '30 min before lunch',
+      duration: '',
+    },
     { kind: 'lab', name: 'Demo marker', value: '<0.50', unit: 'U/L', range: '0.20–1.00' },
   ])
   assert.equal(
     normalize({ doctors: [], medicines: Array(20).fill({ name: 'Demo' }) }).entries.length,
     12,
+  )
+})
+
+test('missing and invalid food instructions stay blank for each medicine', () => {
+  const result = normalize({
+    doctors: [],
+    medicines: [
+      { name: 'Sample A', food: 'After food' },
+      { name: 'Sample B', timing: 'Morning' },
+      { name: 'Sample C', food: 'unknown' },
+      { name: 'Sample D', food: 1 },
+    ],
+  })
+  assert.deepEqual(
+    result.entries.map((e) => e.food),
+    ['After food', '', '', ''],
   )
 })
 

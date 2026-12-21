@@ -41,7 +41,9 @@ The [built-in Supabase sender](https://supabase.com/docs/guides/auth/auth-smtp) 
 
 Use fictional documents only. Select **Scan document → Auto-fill with Groq AI → Try a sample scan** to try the printed medicine and lab examples. For an existing record, open **Edit details** or **Review details**, then scan the selected page. Nothing is scanned retroactively.
 
-Compare each suggested medicine name, dosage, timing and duration or lab test, result, unit and reference range with the original. Edit the text and choose **Confirm medicine** or **Confirm result**. Unconfirmed suggestions are discarded on **Save details**. **Add medicine** and **Add lab result** also work without AI. Open a saved entry in the editor to correct or remove it.
+Compare each suggested medicine name, dosage, timing, food instructions and duration or lab test, result, unit and reference range with the original. Edit the text and choose **Confirm medicine** or **Confirm result**. Unconfirmed suggestions are discarded on **Save details**. **Add medicine** and **Add lab result** also work without AI. Open a saved entry in the editor to correct or remove it.
+
+Open **My Medicines** to search the selected profile’s saved medicines by name, clinic or doctor and open the original record. Each prescription stays separate, even for the same medicine. The list shows history only. It does not determine what to take now. Edit food instructions on the source record. Copy the exact wording or leave it blank when unclear. Older entries stay blank until edited.
 
 Search the selected profile by medicine or test name. The scanner requests up to 12 printed entries per page and can miss or misread values. Each record supports up to 50 entries. The app provides no treatment advice or lab interpretation. Keep the original as your source of truth.
 

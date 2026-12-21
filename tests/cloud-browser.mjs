@@ -70,7 +70,13 @@ const scanner = createScanner(
               document_type: 'Prescription',
               document_date: '12-2-26',
               medicines: [
-                { name: 'DemoMed A', dosage: '1 tablet', timing: 'Morning', duration: '3 days' },
+                {
+                  name: 'DemoMed A',
+                  dosage: '1 tablet',
+                  timing: 'Morning',
+                  food: 'After food',
+                  duration: '3 days',
+                },
               ],
               labs: [
                 { name: 'Demo marker', value: '4.2', unit: 'U/L', range: '2.0 – 6.0' },
@@ -451,6 +457,9 @@ try {
   await page.getByRole('button', { name: /Dr. Maya Rao/ }).click()
   assert.equal(await page.getByLabel('Doctor', { exact: true }).inputValue(), 'Dr. Maya Rao')
   await page.getByLabel('Clinic or lab').fill('User correction')
+  const meal = page.getByLabel('Food instructions', { exact: true })
+  assert.equal(await meal.inputValue(), 'After food')
+  await meal.fill('After breakfast')
   await page.getByLabel('Duration', { exact: true }).fill('2 days')
   await page.screenshot({ path: 'test-results/entry-review.png' })
   await click('Confirm medicine')
@@ -465,7 +474,14 @@ try {
   await click('Close')
   assert.equal(row.doctor, 'Dr. Maya Rao')
   assert.deepEqual(row.entries, [
-    { kind: 'medicine', name: 'DemoMed A', dosage: '1 tablet', timing: 'Morning', duration: '2 days' },
+    {
+      kind: 'medicine',
+      name: 'DemoMed A',
+      dosage: '1 tablet',
+      timing: 'Morning',
+      food: 'After breakfast',
+      duration: '2 days',
+    },
     { kind: 'lab', name: 'Demo marker', value: '4.2', unit: 'U/L', range: '2.0 – 6.0' },
   ])
   assert.equal(row.clinic, 'User correction')
@@ -487,6 +503,22 @@ try {
   await page.getByRole('button', { name: 'Save now' }).waitFor()
   await click('Close')
   await click('Discard')
+  await click('My Medicines')
+  await page.getByText('No saved medicines yet').waitFor()
+  const profile = page.getByRole('combobox', { name: 'Records for' })
+  await profile.selectOption(member.id)
+  const medicine = page.locator('.medicine-card')
+  assert.equal(await medicine.count(), 1)
+  assert.match(await medicine.innerText(), /After breakfast/)
+  assert.doesNotMatch(await medicine.innerText(), /Demo marker/)
+  await page.getByLabel('Search medicines').fill('Unknown')
+  await page.getByText('No matching medicines').waitFor()
+  await click('Clear search')
+  await click('View record')
+  await page.getByRole('dialog').getByText('After breakfast').waitFor()
+  await click('Close')
+  await profile.selectOption('')
+  await page.getByText('No saved medicines yet').waitFor()
   await click('Doctors')
   await page.getByText('No doctors yet').waitFor()
   await page.getByRole('combobox', { name: 'Records for' }).selectOption(member.id)

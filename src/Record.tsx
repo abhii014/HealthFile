@@ -236,6 +236,7 @@ export function RecordDialog({
     ctx.font = '32px Arial'
     ctx.fillText('Medicine: DemoMed A (fictional)', 72, 796)
     ctx.fillText('Dosage: 1 tablet     Timing: Morning     Duration: 2 days', 72, 850)
+    ctx.fillText('Food instructions: After food', 72, 899)
     ctx.fillText('Lab test                 Result       Unit       Reference range', 72, 959)
     ctx.fillText('Demo marker          4.2           U/L         2.0 – 6.0', 72, 1014)
     ctx.fillStyle = '#536789'

@@ -1,5 +1,11 @@
 export const fields = {
-  medicine: { name: 'Medicine name', dosage: 'Dosage', timing: 'Timing', duration: 'Duration' },
+  medicine: {
+    name: 'Medicine name',
+    dosage: 'Dosage',
+    timing: 'Timing',
+    food: 'Food instructions',
+    duration: 'Duration',
+  },
   lab: { name: 'Test name', value: 'Result', unit: 'Unit', range: 'Reference range' },
 } as const
 
@@ -25,4 +31,5 @@ export function cleanEntries(value: unknown): Entry[] {
 }
 
 export const sameEntry = (a: Entry, b: Entry) =>
-  a.kind === b.kind && Object.keys(fields[a.kind]).every((k) => a[k].trim() === b[k].trim())
+  a.kind === b.kind &&
+  Object.keys(fields[a.kind]).every((k) => (a[k] ?? '').trim() === (b[k] ?? '').trim())
