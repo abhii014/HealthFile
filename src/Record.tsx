@@ -1079,6 +1079,7 @@ export function RecordDialog({
             </div>
             {page ? (
               <Preview
+                key={pos}
                 page={page}
                 zoom={zoom}
                 expanded={expanded}

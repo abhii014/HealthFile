@@ -567,10 +567,23 @@ try {
   const preview = page.getByRole('dialog', { name: 'Full page preview' })
   const checkFullPage = async () => {
     await preview.locator('canvas').waitFor()
+    await page.waitForFunction(() => !!document.querySelector('dialog canvas')?.width)
     const layout = await preview.evaluate((dialog) => {
       const canvas = dialog.querySelector('canvas')
       const box = canvas.getBoundingClientRect()
       const bar = dialog.querySelector('.tools').getBoundingClientRect()
+      if (Math.abs(box.width - innerWidth) >= 2 || Math.abs(box.height + bar.height - innerHeight) >= 2)
+        console.log(
+          'Viewer bounds',
+          JSON.stringify({
+            width: innerWidth,
+            height: innerHeight,
+            bar: bar.toJSON(),
+            canvas: box.toJSON(),
+            transform: canvas.style.transform,
+            pixels: canvas.width,
+          }),
+        )
       return {
         fit: getComputedStyle(canvas).objectFit,
         onePage: dialog.querySelectorAll('canvas').length === 1,
@@ -629,6 +642,8 @@ try {
   await swipe(300, 80)
   await preview.getByText('1 / 2').waitFor()
   await click('Fit page')
+  await page.getByRole('button', { name: 'Fit page' }).waitFor({ state: 'hidden' })
+  await checkFullPage()
   await swipe(310, 80)
   await preview.getByText('2 / 2').waitFor()
   await checkFullPage()
