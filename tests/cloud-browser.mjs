@@ -348,7 +348,7 @@ await page.route(cloud.url + '/**', async (route) => {
           headers: { 'access-control-allow-origin': url },
         })
       return route.fulfill({
-        body: attachments.get(path.split('/').at(-1)) || original,
+        body: path.endsWith('/0') ? original : attachments.get(path.split('/').at(-1)),
         contentType: 'image/png',
         headers: { 'access-control-allow-origin': url },
       })
@@ -562,6 +562,7 @@ try {
   assert(original.length > 0)
   row.kind = 'Prescription'
   row.files.push({ ...row.files[0], angle: 90 })
+  attachments.set('1', Buffer.from(original))
   await page.reload()
   await page.getByRole('button', { name: 'Home', exact: true }).waitFor()
   for (const width of [320, 390, 430]) {
@@ -727,7 +728,7 @@ try {
   assert.equal(original, oldFile)
   assert.deepEqual({ ...row, files: row.files.slice(0, 2) }, oldRecord)
   assert.equal(row.files.length, 4)
-  assert.equal(attachments.size, 2)
+  assert.equal(attachments.size, 3)
   await click('Close')
   await page.reload()
   await click('Cloud sample')
@@ -797,6 +798,7 @@ try {
   await click('Delete permanently')
   await page.getByText('Your archive is ready').waitFor()
   assert.equal(removedSlots.at(-1), newKey)
+  assert.equal(attachments.size, 0)
   assert(!original && !row)
   await click('Family profiles')
   await click('Add family member')
