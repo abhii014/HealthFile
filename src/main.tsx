@@ -115,6 +115,44 @@ function App() {
   const [name, setName] = useState('')
   const timer = useRef<number>(0)
   const user = lib?.user
+  // Only one same-URL history entry is needed. Never put health data or IDs in history.
+  const [backStep, setBackStep] = useState(0)
+  const inside = !!user && !!(panel || menu || doctorKey || tab || !quick || search)
+  const popping = useRef(false)
+  useEffect(() => {
+    if (!loaded || recovery) return
+    const mobile = matchMedia('(max-width: 760px), (pointer: coarse)')
+    const marker = () => history.state?.healthFileLayer === true
+    function sync() {
+      if (popping.current) return
+      if (inside && mobile.matches && !marker()) history.pushState({ healthFileLayer: true }, '')
+      else if ((!inside || !mobile.matches) && marker()) {
+        popping.current = true
+        history.back()
+      }
+    }
+    function back() {
+      if (popping.current) {
+        popping.current = false
+      } else if (inside && mobile.matches && !marker()) {
+        const dialog = document.querySelector('dialog[open]')
+        if (dialog) dialog.dispatchEvent(new Event('cancel', { cancelable: true }))
+        else if (menu) setMenu('')
+        else if (doctorKey) setDoctorKey('')
+        else if (search) setSearch('')
+        else if (tab === 1 || tab === 2) navigate(0)
+        else navigate(0, true)
+      }
+      setBackStep((value) => value + 1)
+    }
+    window.addEventListener('popstate', back)
+    mobile.addEventListener('change', sync)
+    sync()
+    return () => {
+      window.removeEventListener('popstate', back)
+      mobile.removeEventListener('change', sync)
+    }
+  }, [loaded, recovery, inside, backStep, menu, doctorKey, search, tab, quick, panel])
   useEffect(() => {
     if (!loaded || !cloudMode || user || recovery) return
     let active = true

@@ -1,13 +1,107 @@
 import { extract } from './extract.mjs'
 import { api, kinds } from './api'
 import { cleanEntries, type Entry } from './entries'
+const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory
+export const lowMemory = memory !== undefined && memory <= 4
+export const compactMode = lowMemory || matchMedia('(max-width: 760px), (pointer: coarse)').matches
+
+// Serialize new preview and scan decodes, including rapid page changes.
+let drawing: Promise<void> = Promise.resolve()
+function enqueue(draw: () => Promise<void>) {
+  const next = drawing.then(draw)
+  drawing = next.catch(() => {})
+  return next
+}
+
+// Inspect only a small header. Compressed byte size says little about decoded RAM.
+async function decodeOptions(blob: Blob, size: number): Promise<ImageBitmapOptions> {
+  if (!compactMode) return {}
+  const data = new DataView(await blob.slice(0, 128 * 1024).arrayBuffer())
+  function fit(w: number, h: number): ImageBitmapOptions {
+    const short = Math.min(w, h),
+      long = Math.max(w, h)
+    if (!short || long <= size) return {}
+    // Let the decoder preserve orientation and aspect ratio. Never enlarge a narrow photo.
+    const width = Math.min(short, size, Math.max(1, Math.floor((2 * size * short) / long)))
+    return { resizeWidth: width, resizeQuality: 'medium', imageOrientation: 'from-image' }
+  }
+  if (data.byteLength < 30) return {}
+  if (data.getUint32(0) === 0x89504e47) return fit(data.getUint32(16), data.getUint32(20))
+  if (data.getUint32(8) === 0x57454250 && data.getUint32(12) === 0x56503858)
+    return fit(1 + (data.getUint32(24, true) & 0xffffff), 1 + (data.getUint32(26, true) >>> 8))
+  if (data.getUint16(0) === 0xffd8) {
+    for (let i = 2; i + 9 <= data.byteLength && data.getUint8(i) === 0xff;) {
+      const marker = data.getUint8(i + 1)
+      if (marker === 0xda || marker === 0xd9) break
+      if (marker === 0xff) {
+        i++
+        continue
+      }
+      if ([0xc0, 0xc1, 0xc2, 0xc3].includes(marker))
+        return fit(data.getUint16(i + 7), data.getUint16(i + 5))
+      i += 2 + data.getUint16(i + 2)
+    }
+  }
+  return {}
+}
+async function drawPhoto(blob: Blob, angle: number, canvas: HTMLCanvasElement, size: number) {
+  const bitmap = await createImageBitmap(blob, await decodeOptions(blob, size))
+  try {
+    const scale = Math.min(1, size / Math.max(bitmap.width, bitmap.height))
+    const w = Math.max(1, Math.round(bitmap.width * scale)),
+      h = Math.max(1, Math.round(bitmap.height * scale))
+    canvas.width = angle % 180 ? h : w
+    canvas.height = angle % 180 ? w : h
+    const ctx = canvas.getContext('2d', { alpha: false })
+    if (!ctx) throw Error('Preview unavailable')
+    ctx.fillStyle = 'white'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.translate(canvas.width / 2, canvas.height / 2)
+    ctx.rotate((angle * Math.PI) / 180)
+    ctx.drawImage(bitmap, -w / 2, -h / 2, w, h)
+  } finally {
+    bitmap.close()
+  }
+}
 export type Source = { blob: Blob; angle: number }
 export type Page = {
   draw: (canvas: HTMLCanvasElement, size: number) => Promise<void>
   text?: () => Promise<string>
   source: number
+  original?: () => Promise<Blob>
+}
+// The archive can hold many images. Request only a page the user actually opens.
+export function remotePhoto(
+  source: number,
+  angle: number,
+  load: () => Promise<Blob>,
+  signal: AbortSignal,
+): Page {
+  let pending: Promise<Blob> | undefined
+  const original = () => {
+    signal.throwIfAborted()
+    if (!pending)
+      pending = load().catch((e) => {
+        pending = undefined
+        throw e
+      })
+    return pending
+  }
+  return {
+    source,
+    original,
+    draw: async (canvas, size) => {
+      const blob = await original()
+      return enqueue(async () => {
+        signal.throwIfAborted()
+        if (!canvas.width) throw Error('Preview cancelled')
+        await drawPhoto(blob, angle, canvas, size)
+      })
+    },
+  }
 }
 export async function readPages(files: Source[]) {
+  let closed = false
   const pages: Page[] = []
   const dispose: Array<() => void> = []
   try {
@@ -37,7 +131,11 @@ export async function readPages(files: Source[]) {
               })
               canvas.width = viewport.width
               canvas.height = viewport.height
-              await page.render({ canvas, viewport }).promise
+              try {
+                await page.render({ canvas, viewport }).promise
+              } finally {
+                page.cleanup()
+              }
             },
             text: async () => {
               const content = await (await doc.getPage(n)).getTextContent()
@@ -48,27 +146,23 @@ export async function readPages(files: Source[]) {
           })
         }
       } else {
-        const image = await createImageBitmap(blob)
-        dispose.push(() => image.close())
         pages.push({
           source,
-          draw: async (canvas, size) => {
-            const scale = Math.min(1, size / Math.max(image.width, image.height))
-            const w = image.width * scale,
-              h = image.height * scale
-            canvas.width = angle % 180 ? h : w
-            canvas.height = angle % 180 ? w : h
-            const ctx = canvas.getContext('2d')!
-            ctx.fillStyle = 'white'
-            ctx.fillRect(0, 0, canvas.width, canvas.height)
-            ctx.translate(canvas.width / 2, canvas.height / 2)
-            ctx.rotate((angle * Math.PI) / 180)
-            ctx.drawImage(image, -w / 2, -h / 2, w, h)
-          },
+          draw: (canvas, size) =>
+            enqueue(async () => {
+              if (closed || !canvas.width) throw Error('Preview cancelled')
+              await drawPhoto(blob, angle, canvas, size)
+            }),
         })
       }
     }
-    return { pages, close: () => dispose.forEach((fn) => fn()) }
+    return {
+      pages,
+      close: () => {
+        closed = true
+        dispose.forEach((fn) => fn())
+      },
+    }
   } catch (e) {
     dispose.forEach((fn) => fn())
     throw e
@@ -93,14 +187,19 @@ export type Reading = {
 export async function readWithGroq(page: Page, signal: AbortSignal): Promise<Reading> {
   // Render just the requested page, respecting rotation and dropping source metadata.
   const canvas = document.createElement('canvas')
-  await page.draw(canvas, 2000)
-  signal.throwIfAborted()
-  const jpeg = (quality: number) =>
-    new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', quality))
-  let image = await jpeg(0.92)
-  const limit = 2 * 1024 * 1024
-  if (image && image.size > limit) image = await jpeg(0.72)
-  if (!image || image.size > limit || image.type !== 'image/jpeg') throw Error('scan_image')
+  let image: Blob | null
+  try {
+    await page.draw(canvas, compactMode ? 1700 : 2000)
+    signal.throwIfAborted()
+    const jpeg = (quality: number) =>
+      new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', quality))
+    image = await jpeg(0.92)
+    const limit = 2 * 1024 * 1024
+    if (image && image.size > limit) image = await jpeg(0.72)
+    if (!image || image.size > limit || image.type !== 'image/jpeg') throw Error('scan_image')
+  } finally {
+    canvas.width = canvas.height = 0
+  }
   signal.throwIfAborted()
   const reading = (await api('scan-document', 'POST', {
     image,
@@ -141,20 +240,25 @@ export async function scan(pages: Page[], status: (s: string) => void, signal: A
       let text = (await page.text?.()) || ''
       if (text.trim().length < 12) {
         const canvas = document.createElement('canvas')
-        await page.draw(canvas, 2000)
-        if (!worker) {
-          const { createWorker } = await import('tesseract.js')
-          worker = await createWorker('eng', 1, {
-            workerPath: '/ocr/worker.min.js',
-            corePath: '/ocr',
-            langPath: '/ocr',
-            workerBlobURL: false,
-            cacheMethod: 'none',
-            errorHandler: () => {},
-          })
+        try {
+          await page.draw(canvas, compactMode ? 1500 : 2000)
+          signal.throwIfAborted()
+          if (!worker) {
+            const { createWorker } = await import('tesseract.js')
+            worker = await createWorker('eng', 1, {
+              workerPath: '/ocr/worker.min.js',
+              corePath: '/ocr',
+              langPath: '/ocr',
+              workerBlobURL: false,
+              cacheMethod: 'none',
+              errorHandler: () => {},
+            })
+          }
+          signal.throwIfAborted()
+          text = (await worker.recognize(canvas)).data.text
+        } finally {
+          canvas.width = canvas.height = 0
         }
-        signal.throwIfAborted()
-        text = (await worker.recognize(canvas)).data.text
       }
       texts.push(text)
     }

@@ -1,9 +1,14 @@
 import type { Doc } from './api'
 import type { Source } from './files'
 
+const fingerprints = new WeakMap<Blob, string>()
 export async function fingerprint(blob: Blob) {
+  const hit = fingerprints.get(blob)
+  if (hit) return hit
   const bytes = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())
-  return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('')
+  const hash = Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('')
+  fingerprints.set(blob, hash)
+  return hash
 }
 
 type FileInfo = Doc['files'][number]
@@ -24,7 +29,11 @@ export async function checkFiles(
   lookup: Lookup,
   signal: AbortSignal,
 ): Promise<Matches> {
-  const hashes = await Promise.all(files.map(({ blob }) => fingerprint(blob)))
+  const hashes: string[] = []
+  for (const { blob } of files) {
+    signal.throwIfAborted()
+    hashes.push(await fingerprint(blob))
+  }
   const repeats: number[] = []
   const sizes = new Set<number>()
   const pages = new Map<string, number[]>()

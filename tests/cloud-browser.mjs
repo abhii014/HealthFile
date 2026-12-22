@@ -31,6 +31,37 @@ const server = await serve()
 const url = 'http://127.0.0.1:' + server.address().port
 const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome' })
 const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+await page.addInitScript(() => {
+  Object.defineProperty(navigator, 'deviceMemory', { value: 4 })
+  const decode = window.createImageBitmap.bind(window)
+  window.photoDecodes = []
+  window.createImageBitmap = (blob, options) => {
+    window.photoDecodes.push(options?.resizeWidth)
+    return decode(blob, options)
+  }
+  window.testStreams = []
+  navigator.mediaDevices.getUserMedia = async (constraints) => {
+    if (window.denyCamera || constraints.audio !== false)
+      throw new DOMException('blocked', 'NotAllowedError')
+    const canvas = document.createElement('canvas')
+    canvas.width = 1920
+    canvas.height = 1440
+    const ctx = canvas.getContext('2d')
+    const stream = canvas.captureStream(5)
+    window.testStreams.push(stream)
+    const timer = setInterval(() => {
+      if (!stream.active) {
+        clearInterval(timer)
+        return
+      }
+      ctx.fillStyle = 'white'
+      ctx.fillRect(0, 0, 1920, 1440)
+      ctx.fillStyle = 'black'
+      ctx.fillText('Fictional page', 50, 50)
+    }, 100)
+    return stream
+  }
+})
 const user = {
   id: '11111111-1111-4111-8111-111111111111',
   email: 'sample@example.test',
@@ -414,6 +445,77 @@ try {
   confirmed = true
   await fill()
   await click('Sign in')
+  const back = async () => {
+    await page.waitForFunction(() => history.state?.healthFileLayer)
+    await page.evaluate(() => history.back())
+  }
+  await click('Doctors')
+  await back()
+  await page.getByRole('button', { name: 'Scan document', exact: true }).waitFor()
+  await click('Scan document')
+  await click('Take photo')
+  await click('Capture page')
+  await click('Retake')
+  await click('Capture page')
+  await click('Use photo')
+  await page.locator('canvas').waitFor()
+  assert(
+    await page.evaluate(
+      () => window.testStreams.length === 2 && window.testStreams.every((s) => !s.active),
+    ),
+  )
+  assert.equal(uploads, 0)
+  assert.equal(scans, 0)
+  await back()
+  await page.getByText('Discard unsaved changes?').waitFor()
+  await click('Discard')
+  await click('Scan document')
+  await click('Take photo')
+  await page.waitForFunction(() => window.testStreams.length === 3)
+  await back()
+  await page.getByRole('button', { name: 'Take photo' }).waitFor()
+  await page.waitForFunction(() => window.testStreams.every((s) => !s.active))
+  await page.evaluate(() => {
+    window.denyCamera = true
+  })
+  await click('Take photo')
+  await page.getByText(/Camera access is off/).waitFor()
+  const picker = page.waitForEvent('filechooser')
+  await click('Choose files')
+  const largePhotos = await page.evaluateHandle(async () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 4096
+    canvas.height = 3072
+    const ctx = canvas.getContext('2d')
+    const files = []
+    for (const color of ['red', 'green']) {
+      ctx.fillStyle = color
+      ctx.fillRect(0, 0, 4096, 3072)
+      const blob = await new Promise((done) => canvas.toBlob(done, 'image/jpeg'))
+      files.push(new File([blob], color + '.jpg', { type: blob.type }))
+    }
+    canvas.width = canvas.height = 0
+    window.photoDecodes = []
+    return files
+  })
+  await (await picker).element().evaluate((input, photos) => {
+    const transfer = new DataTransfer()
+    for (const photo of photos) transfer.items.add(photo)
+    input.files = transfer.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  }, largePhotos)
+  await largePhotos.dispose()
+  await page.locator('canvas').waitFor()
+  assert.deepEqual(await page.evaluate(() => window.photoDecodes), [1080])
+  assert.equal(await page.locator('canvas').evaluate((c) => Math.max(c.width, c.height)), 1080)
+  await click('Next page')
+  await page.waitForFunction(
+    () => document.querySelector('canvas')?.getContext('2d').getImageData(1, 1, 1, 1).data[1] > 100,
+  )
+  assert.deepEqual(await page.evaluate(() => window.photoDecodes), [1080, 1080])
+  await click('Close')
+  await click('Discard')
+  console.log('Passed simulated 4 GB camera, Back, denied access, and two 12 MP gallery pages.')
   await click('Scan document')
   await click('Try a sample scan')
   await page.getByRole('button', { name: 'Accept Doctor' }).waitFor({ timeout: 30000 })
@@ -480,7 +582,9 @@ try {
   await page.getByRole('button', { name: 'Confirm result' }).first().click()
   await page.screenshot({ path: 'test-results/ai-review.png' })
   await click('Scan page 1 with Groq')
-  await page.getByText(/Groq scan limit reached.*Used on-device/).waitFor({ timeout: 30000 })
+  await page.getByText(/Groq scan limit reached.*save memory/).waitFor()
+  await click('Read text')
+  await page.getByRole('button', { name: 'Accept Document date' }).waitFor({ timeout: 30000 })
   assert.equal(scans, 2)
   assert.equal(await page.getByLabel('Clinic or lab').inputValue(), 'User correction')
   await click('Accept Document date')

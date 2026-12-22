@@ -1,3 +1,37 @@
+.phone-camera {
+  padding: 12px 16px 16px;
+  text-align: center;
+}
+.phone-camera video,
+.phone-camera img {
+  background: #101824;
+  width: 100%;
+  height: min(49dvh, 520px);
+  object-fit: contain;
+  display: block;
+  border-radius: 15px;
+}
+.phone-camera p {
+  margin: 10px auto;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text);
+}
+.phone-camera .actions {
+  justify-content: center;
+  gap: 8px;
+}
+.phone-camera .actions button {
+  min-height: 48px;
+  padding: 0 12px;
+}
+.phone-camera .link {
+  min-height: 44px;
+  margin-top: 4px;
+}
+.phone-camera p[role='alert'] {
+  color: #aa263d;
+}
 :root {
   background: white;
   --blue: #2455d5;

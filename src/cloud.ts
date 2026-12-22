@@ -127,35 +127,43 @@ export function connectCloud(config: { url: string; key: string }) {
     }
   })
   async function library(user: User): Promise<Library> {
-    const records: Doc[] = []
-    const size = 100
-    for (let start = 0; ; start += size) {
-      const rows = checked(
-        await client
-          .from(table)
-          .select('*')
-          .eq('owner_id', user.id)
-          .order('created_at', { ascending: false })
-          .order('id')
-          .range(start, start + size - 1),
-      )
-      records.push(...rows.map(toDoc))
-      if (rows.length < size) break
+    async function getRecords() {
+      const records: Doc[] = []
+      const size = 100
+      for (let start = 0; ; start += size) {
+        const rows = checked(
+          await client
+            .from(table)
+            .select('*')
+            .eq('owner_id', user.id)
+            .order('created_at', { ascending: false })
+            .order('id')
+            .range(start, start + size - 1),
+        )
+        records.push(...rows.map(toDoc))
+        if (rows.length < size) break
+      }
+      return records
     }
-    const members: Member[] = []
-    for (let start = 0; ; start += size) {
-      const rows = checked(
-        await client
-          .from(membersTable)
-          .select(memberFields)
-          .eq('owner_id', user.id)
-          .order('name')
-          .order('id')
-          .range(start, start + size - 1),
-      )
-      members.push(...rows)
-      if (rows.length < size) break
+    async function getMembers() {
+      const size = 100
+      const members: Member[] = []
+      for (let start = 0; ; start += size) {
+        const rows = checked(
+          await client
+            .from(membersTable)
+            .select(memberFields)
+            .eq('owner_id', user.id)
+            .order('name')
+            .order('id')
+            .range(start, start + size - 1),
+        )
+        members.push(...rows)
+        if (rows.length < size) break
+      }
+      return members
     }
+    const [records, members] = await Promise.all([getRecords(), getMembers()])
     return { user: toPerson(user), members, records }
   }
   async function upload(uid: string, id: string, form: FormData) {
@@ -168,13 +176,14 @@ export function connectCloud(config: { url: string; key: string }) {
       !source.every((item): item is File => typeof item !== 'string' && item.size > 0)
     )
       throw Error('Choose 1–10 files.')
-    const layout = await Promise.all(
-      source.map(async (blob, i) => ({
+    const layout = []
+    for (const [i, blob] of source.entries()) {
+      layout.push({
         mime: blob.type,
         angle: Number(angles[i] || 0),
         sha256: await fingerprint(blob),
-      })),
-    )
+      })
+    }
     const lookup = async () => {
       const { data, error } = await client
         .from(table)

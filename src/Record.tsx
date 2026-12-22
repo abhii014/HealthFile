@@ -22,7 +22,18 @@ import {
 } from 'lucide-react'
 import { api, blank, format, kinds, titleOf, type Doc, type Details, errorText, cloudMode } from './api'
 import { Dialog, Select, StarButton, TypeIcon } from './ui'
-import { readPages, readWithGroq, scan, type Doctor, type Page, type Source } from './files'
+import {
+  compactMode,
+  lowMemory,
+  remotePhoto,
+  readPages,
+  readWithGroq,
+  scan,
+  type Doctor,
+  type Page,
+  type Source,
+} from './files'
+import { CameraView } from './Camera'
 import { printedDate } from './extract.mjs'
 import type { Member } from './api'
 import type { DoctorEntry } from './directory'
@@ -59,29 +70,45 @@ const entryKeys = ['title', 'doctor', 'clinic', 'address', 'tags'] as const
 function Preview({ page, zoom }: { page: Page; zoom: number }) {
   const zone = useRef<HTMLDivElement>(null)
   const [error, setError] = useState(false)
+  const [waiting, setWaiting] = useState(true)
+  const [retry, setRetry] = useState(0)
+  const size = compactMode ? (zoom > 125 ? 1500 : 1080) : 1700
   useEffect(() => {
     let active = true
     const canvas = document.createElement('canvas')
     setError(false)
+    setWaiting(true)
     page
-      .draw(canvas, 1700)
+      .draw(canvas, size)
       .then(() => {
-        if (active) zone.current?.replaceChildren(canvas)
+        if (active) {
+          zone.current?.replaceChildren(canvas)
+          setWaiting(false)
+        } else canvas.width = canvas.height = 0
       })
       .catch(() => {
-        if (active) setError(true)
+        if (active) {
+          setError(true)
+          setWaiting(false)
+        }
       })
     return () => {
       active = false
+      canvas.width = canvas.height = 0
     }
-  }, [page])
+  }, [page, size, retry])
   return (
     <div className="viewport">
-      {error ? (
-        <p>Preview unavailable. Download the original to view it.</p>
-      ) : (
-        <div className="canvas" ref={zone} style={{ width: zoom + '%' }} />
+      {waiting && <p role="status">Loading preview…</p>}
+      {error && (
+        <p>
+          Preview unavailable.{' '}
+          <button className="link" onClick={() => setRetry((n) => n + 1)}>
+            Retry preview
+          </button>
+        </p>
       )}
+      <div hidden={waiting || error} className="canvas" ref={zone} style={{ width: zoom + '%' }} />
     </div>
   )
 }
@@ -132,7 +159,13 @@ export function RecordDialog({
   const [message, setMessage] = useState('')
   const [scanning, setScanning] = useState('')
   const controller = useRef<AbortController | null>(null)
-  const camera = useRef<HTMLInputElement>(null)
+  const [cameraOpen, setCameraOpen] = useState(false)
+  function startCamera() {
+    if (busy || loading || scanning) return
+    if (files.length >= 10) return setError('Up to 10 photos per record.')
+    setError('')
+    setCameraOpen(true)
+  }
   const picker = useRef<HTMLInputElement>(null)
   const [changed, setChanged] = useState(false)
   const [retry, setRetry] = useState(0)
@@ -145,8 +178,20 @@ export function RecordDialog({
   const source = files[index]
   const pdf = source?.blob.type === 'application/pdf'
   const url = 'records/' + id
+  const lazyPhotos =
+    doc && doc.files.length > 1 && doc.files.every((file) => file.mime.startsWith('image/'))
   useEffect(() => {
     if (!doc) return
+    if (lazyPhotos) {
+      const ctrl = new AbortController()
+      setPages(
+        doc.files.map((file, i) =>
+          remotePhoto(i, file.angle, () => api(url + '/' + i, 'GET', undefined, true), ctrl.signal),
+        ),
+      )
+      setLoading(false)
+      return () => ctrl.abort()
+    }
     let active = true
     setLoading(true)
     setError('')
@@ -170,6 +215,7 @@ export function RecordDialog({
     }
   }, [retry])
   useEffect(() => {
+    if (lazyPhotos) return
     if (!files.length) {
       setPages([])
       return
@@ -243,6 +289,7 @@ export function RecordDialog({
     ctx.font = '32px Arial'
     ctx.fillText('FICTIONAL SAMPLE ONLY', 72, 1120)
     canvas.toBlob((blob) => {
+      canvas.width = canvas.height = 0
       if (blob) {
         void checkUpload([{ blob, angle: 0 }], useAI ? 'ai' : 'local')
       }
@@ -269,9 +316,11 @@ export function RecordDialog({
     setFiles(next)
     setPos(Math.max(0, i))
   }
-  function choose(list: FileList | null) {
+  function choose(list: FileList | Blob[] | null) {
     if (!list?.length) return
-    const next = files.concat(Array.from(list, (blob) => ({ blob, angle: 0 })))
+    const next = files.concat(Array.from<Blob>(list).map((blob) => ({ blob, angle: 0 })))
+    if (next.some((f) => !f.blob.size))
+      return setError('Empty photo. Please retake it or choose a saved image.')
     if (
       next.some(
         (f) => !['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(f.blob.type),
@@ -395,6 +444,13 @@ export function RecordDialog({
           if (ctrl.signal.aborted) return
           fallback = errorText(e) === 'scan_limit' ? 'Groq scan limit reached.' : 'Groq is unavailable.'
         }
+        if (lowMemory) {
+          setMessage(
+            fallback +
+              ' Automatic on-device scanning is paused to save memory. Enter details manually or choose Read text.',
+          )
+          return
+        }
         setMessage(fallback + ' Reading this page on your device.')
       }
       const result = await scan(
@@ -471,14 +527,21 @@ export function RecordDialog({
       setError(errorText(e))
     }
   }
-  function download() {
-    const link = document.createElement('a')
-    link.href = URL.createObjectURL(source.blob)
-    link.download =
-      'HealthFile-' + id.slice(0, 8) + '-' + (index + 1) + '.' + source.blob.type.split('/')[1]
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(link.href), 10000)
-    setConfirm('')
+  async function download() {
+    setBusy('Downloading…')
+    try {
+      const blob = page?.original ? await page.original() : source.blob
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(blob)
+      link.download = 'HealthFile-' + id.slice(0, 8) + '-' + (index + 1) + '.' + blob.type.split('/')[1]
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000)
+      setConfirm('')
+    } catch {
+      setError('Download failed. Check your connection and try again.')
+    } finally {
+      setBusy('')
+    }
   }
   const aiScan = cloudMode && (
     <div className="ai-scan">
@@ -493,10 +556,7 @@ export function RecordDialog({
   )
   const buttons = (
     <>
-      <button
-        className={mode === 'scan' ? 'primary' : 'secondary'}
-        onClick={() => camera.current?.click()}
-      >
+      <button className={mode === 'scan' ? 'primary' : 'secondary'} onClick={startCamera}>
         <Camera /> Take photo
       </button>
       <button
@@ -518,33 +578,24 @@ export function RecordDialog({
             ? 'Scan document'
             : 'Add record'
       }
-      wide={!pending && (files.length > 0 || !!saved)}
+      wide={!cameraOpen && !pending && (files.length > 0 || !!saved)}
       lock={!!busy}
       close={() =>
-        pending
-          ? cancelUpload()
-          : confirm
-            ? setConfirm('')
-            : changed || (!saved && files.length)
-              ? setConfirm('discard')
-              : close()
+        cameraOpen
+          ? setCameraOpen(false)
+          : pending
+            ? cancelUpload()
+            : confirm
+              ? setConfirm('')
+              : changed || (!saved && files.length)
+                ? setConfirm('discard')
+                : close()
       }
     >
       <div className="filing-for">
         Record for <b>{member ? member.name : 'Me'}</b>
         {preset && !saved && d.doctor && <> · {d.doctor}</>}
       </div>
-      <input
-        type="file"
-        hidden
-        accept="image/jpeg,image/png,image/webp"
-        capture="environment"
-        ref={camera}
-        onChange={(e) => {
-          choose(e.target.files)
-          e.target.value = ''
-        }}
-      />
       <input
         type="file"
         hidden
@@ -561,7 +612,19 @@ export function RecordDialog({
           {error} {doc && !files.length && <button onClick={() => setRetry(retry + 1)}>Retry</button>}
         </div>
       )}
-      {pending ? (
+      {cameraOpen ? (
+        <CameraView
+          cancel={() => setCameraOpen(false)}
+          pick={() => {
+            setCameraOpen(false)
+            picker.current?.click()
+          }}
+          accept={(blob) => {
+            setCameraOpen(false)
+            choose([blob])
+          }}
+        />
+      ) : pending ? (
         <section className="pad duplicate-check">
           {!pending.result ? (
             <p role="status">Checking for duplicates…</p>
@@ -763,7 +826,7 @@ export function RecordDialog({
                 <button
                   className="icon"
                   aria-label="Download original"
-                  disabled={!source}
+                  disabled={!source && !page?.original}
                   onClick={() => setConfirm('download')}
                 >
                   <Download />
@@ -826,7 +889,8 @@ export function RecordDialog({
                     <button
                       className="icon"
                       title="Take another photo"
-                      onClick={() => camera.current?.click()}
+                      disabled={loading || !!scanning || !!busy}
+                      onClick={startCamera}
                     >
                       <Camera />
                     </button>
