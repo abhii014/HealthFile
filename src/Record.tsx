@@ -35,6 +35,7 @@ import {
   type Source,
 } from './files'
 import { CameraView } from './Camera'
+import { usePageGestures } from './gestures'
 import { printedDate } from './extract.mjs'
 import type { Member } from './api'
 import type { DoctorEntry } from './directory'
@@ -73,17 +74,22 @@ function Preview({
   zoom,
   expanded,
   expand,
+  turn,
+  fitPage = false,
 }: {
   page: Page
   zoom: number
   expanded: boolean
   expand?: () => void
+  turn?: (delta: number) => void
+  fitPage?: boolean
 }) {
+  const gesture = usePageGestures(expanded, page, (delta) => turn?.(delta))
   const zone = useRef<HTMLDivElement>(null)
   const [error, setError] = useState(false)
   const [waiting, setWaiting] = useState(true)
   const [retry, setRetry] = useState(0)
-  const fit = expanded || (!!expand && zoom === 100)
+  const fit = fitPage || expanded || (!!expand && zoom === 100)
   const size = compactMode ? (expanded || zoom > 125 ? 1500 : 1080) : 1700
   useEffect(() => {
     let active = true
@@ -110,7 +116,12 @@ function Preview({
     }
   }, [page, size, retry])
   return (
-    <div className={fit ? 'viewport fit-page' : 'viewport'}>
+    <div ref={gesture.surface} className={fit ? 'viewport fit-page' : 'viewport'}>
+      {expanded && gesture.magnified && (
+        <button className="reset-photo" onClick={gesture.fitPage}>
+          Fit page
+        </button>
+      )}
       {waiting && <p role="status">Loading preview…</p>}
       {error && (
         <p>
@@ -198,6 +209,51 @@ export function RecordDialog({
   const [scanning, setScanning] = useState('')
   const controller = useRef<AbortController | null>(null)
   const [cameraOpen, setCameraOpen] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [photos, setPhotos] = useState<Source[]>([])
+  const [reviewIndex, setReviewIndex] = useState(0)
+  const [reviewPages, setReviewPages] = useState<Page[]>([])
+  const extraLife = useRef(new AbortController())
+  useEffect(() => {
+    const life = extraLife.current
+    return () => life.abort()
+  }, [])
+  useEffect(() => {
+    let active = true
+    let close: (() => void) | undefined
+    setReviewPages([])
+    if (!photos.length) return
+    void readPages(photos).then((result) => {
+      if (!active) return result.close()
+      close = result.close
+      setReviewPages(result.pages)
+    })
+    return () => {
+      active = false
+      close?.()
+    }
+  }, [photos])
+  function cancelPhotos() {
+    setCameraOpen(false)
+    setAdding(false)
+    setPhotos([])
+    setReviewIndex(0)
+    setError('')
+  }
+  function choosePhotos(list: FileList | Blob[] | null) {
+    if (!list?.length || !saved) return
+    const next = photos.concat(Array.from<Blob>(list).map((blob) => ({ blob, angle: 0 })))
+    if (next.length + saved.files.length > 10) return setError('Up to 10 files per record.')
+    if (
+      next.some((f) => !f.blob.size || !['image/jpeg', 'image/png', 'image/webp'].includes(f.blob.type))
+    )
+      return setError('Choose JPEG, PNG or WebP photos.')
+    if (next.reduce((sum, f) => sum + f.blob.size, 0) > 15 * 1024 * 1024)
+      return setError('Add at most 15 MB at a time.')
+    setError('')
+    setReviewIndex(photos.length)
+    setPhotos(next)
+  }
   function startCamera() {
     if (busy || loading || scanning) return
     if (files.length >= 10) return setError('Up to 10 photos per record.')
@@ -216,6 +272,33 @@ export function RecordDialog({
   const source = files[index]
   const pdf = source?.blob.type === 'application/pdf'
   const url = 'records/' + id
+  async function attach() {
+    if (!saved || !photos.length || busy) return
+    setError('')
+    setBusy('Adding photos…')
+    try {
+      const form = new FormData()
+      form.set('append', String(saved.files.length))
+      form.set('member_id', saved.member_id || '')
+      for (const { blob } of photos) form.append('file', blob)
+      const updated: Doc = await api(url, 'POST', form)
+      const extra = photos.map(({ blob }, i) =>
+        remotePhoto(saved.files.length + i, 0, async () => blob, extraLife.current.signal),
+      )
+      setPages([...pages, ...extra])
+      setPos(pages.length)
+      setZoom(100)
+      setSaved(updated)
+      setD(updated)
+      change(updated)
+      cancelPhotos()
+      notice(photos.length === 1 ? 'Photo added' : 'Photos added')
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setBusy('')
+    }
+  }
   const lazyPhotos =
     doc && doc.files.length > 1 && doc.files.every((file) => file.mime.startsWith('image/'))
   useEffect(() => {
@@ -234,7 +317,7 @@ export function RecordDialog({
     setLoading(true)
     setError('')
     Promise.all(
-      doc.files.map(async (file, i) => ({
+      doc.files.slice(0, 1).map(async (file, i) => ({
         blob: await api(url + '/' + i, 'GET', undefined, true),
         angle: file.angle,
       })),
@@ -266,7 +349,18 @@ export function RecordDialog({
       .then((result) => {
         if (!active) return result.close()
         cleanup = result.close
-        setPages(result.pages)
+        const attached =
+          doc?.files
+            .slice(1)
+            .map((file, i) =>
+              remotePhoto(
+                i + 1,
+                file.angle,
+                () => api(url + '/' + (i + 1), 'GET', undefined, true),
+                extraLife.current.signal,
+              ),
+            ) || []
+        setPages([...result.pages, ...attached])
         setLoading(false)
       })
       .catch(() => {
@@ -611,28 +705,32 @@ export function RecordDialog({
       title={
         expanded
           ? 'Full page preview'
-          : saved
-            ? editing
-              ? 'Review details'
-              : 'Record details'
-            : mode === 'scan'
-              ? 'Scan document'
-              : 'Add record'
+          : adding
+            ? 'Add photos'
+            : saved
+              ? editing
+                ? 'Review details'
+                : 'Record details'
+              : mode === 'scan'
+                ? 'Scan document'
+                : 'Add record'
       }
-      wide={!cameraOpen && !pending && (files.length > 0 || !!saved)}
+      wide={!adding && !cameraOpen && !pending && (files.length > 0 || !!saved)}
       lock={!!busy}
       close={() =>
         expanded
           ? setExpanded(false)
           : cameraOpen
             ? setCameraOpen(false)
-            : pending
-              ? cancelUpload()
-              : confirm
-                ? setConfirm('')
-                : changed || (!saved && files.length)
-                  ? setConfirm('discard')
-                  : close()
+            : adding
+              ? cancelPhotos()
+              : pending
+                ? cancelUpload()
+                : confirm
+                  ? setConfirm('')
+                  : changed || (!saved && files.length)
+                    ? setConfirm('discard')
+                    : close()
       }
     >
       {!expanded && (
@@ -645,16 +743,20 @@ export function RecordDialog({
         type="file"
         hidden
         multiple
-        accept="image/jpeg,image/png,image/webp,application/pdf"
+        accept={
+          adding ? 'image/jpeg,image/png,image/webp' : 'image/jpeg,image/png,image/webp,application/pdf'
+        }
         ref={picker}
         onChange={(e) => {
-          choose(e.target.files)
+          if (adding) choosePhotos(e.target.files)
+          else choose(e.target.files)
           e.target.value = ''
         }}
       />
       {error && (
         <div role="alert" className="error">
-          {error} {doc && !files.length && <button onClick={() => setRetry(retry + 1)}>Retry</button>}
+          {error}{' '}
+          {!adding && doc && !pages.length && <button onClick={() => setRetry(retry + 1)}>Retry</button>}
         </div>
       )}
       {cameraOpen ? (
@@ -666,9 +768,73 @@ export function RecordDialog({
           }}
           accept={(blob) => {
             setCameraOpen(false)
-            choose([blob])
+            if (adding) choosePhotos([blob])
+            else choose([blob])
           }}
         />
+      ) : adding && saved ? (
+        <section className="pad attach-photos">
+          <h3>{titleOf(saved)}</h3>
+          <p>Add medicine photos or extra pages to this record. The original stays first.</p>
+          {photos.length > 0 && (
+            <>
+              <div className="photo-review">
+                {reviewPages[reviewIndex] && (
+                  <Preview page={reviewPages[reviewIndex]} zoom={100} expanded={false} fitPage />
+                )}
+              </div>
+              <div className="tools">
+                <button
+                  className="icon"
+                  aria-label="Previous photo"
+                  disabled={!!busy || !reviewIndex}
+                  onClick={() => setReviewIndex(reviewIndex - 1)}
+                >
+                  <ChevronLeft />
+                </button>
+                <span>
+                  {reviewIndex + 1} / {photos.length}
+                </span>
+                <button
+                  className="icon"
+                  aria-label="Next photo"
+                  disabled={!!busy || reviewIndex >= photos.length - 1}
+                  onClick={() => setReviewIndex(reviewIndex + 1)}
+                >
+                  <ChevronRight />
+                </button>
+                <span className="grow" />
+                <button
+                  className="link red"
+                  disabled={!!busy}
+                  onClick={() => {
+                    setPhotos(photos.filter((_, i) => i !== reviewIndex))
+                    setReviewIndex(Math.max(0, reviewIndex - 1))
+                    setError('')
+                  }}
+                >
+                  <Trash2 />
+                  Remove
+                </button>
+              </div>
+            </>
+          )}
+          <small>{saved.files.length + photos.length} of 10 files · Up to 15 MB per upload</small>
+          {!busy && photos.length + saved.files.length < 10 && <div className="actions">{buttons}</div>}
+          {photos.length > 0 && (
+            <button
+              className="primary block"
+              disabled={!!busy || reviewPages.length !== photos.length}
+              onClick={attach}
+            >
+              <Check />
+              {busy || 'Save ' + photos.length + (photos.length === 1 ? ' photo' : ' photos')}
+            </button>
+          )}
+          <button className="link block" disabled={!!busy} onClick={cancelPhotos}>
+            Cancel
+          </button>
+        </section>
       ) : pending ? (
         <section className="pad duplicate-check">
           {!pending.result ? (
@@ -916,6 +1082,9 @@ export function RecordDialog({
                 page={page}
                 zoom={zoom}
                 expanded={expanded}
+                turn={(delta) =>
+                  setPos((current) => Math.max(0, Math.min(pages.length - 1, current + delta)))
+                }
                 expand={saved && !busy ? () => setExpanded(true) : undefined}
               />
             ) : (
@@ -993,6 +1162,21 @@ export function RecordDialog({
                   </div>
                   <StarButton active={saved.starred} toggle={toggle} />
                 </div>
+                {saved.files.length < 10 ? (
+                  <button
+                    className="secondary block attach-button"
+                    disabled={loading || !!busy || !pages.length}
+                    onClick={() => {
+                      setError('')
+                      setAdding(true)
+                    }}
+                  >
+                    <Plus />
+                    Add photos
+                  </button>
+                ) : (
+                  <p className="tip">This record has reached the 10-file limit.</p>
+                )}
                 {saved.review && <p className="tip">Saved. You can fill in the details now or later.</p>}
                 <dl>
                   {(['doctor', 'clinic', 'address', 'date', 'tags'] as const).map((k) => (

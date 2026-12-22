@@ -1056,6 +1056,54 @@ dialog.page-view[open] {
 }
 .page-view .fit-page {
   padding: 0;
+  position: relative;
+  touch-action: none;
+  user-select: none;
+  overflow: clip;
+}
+.reset-photo {
+  position: absolute;
+  bottom: 16px;
+  z-index: 1;
+  padding: 12px 18px;
+  border-radius: 24px;
+  background: #142038ee;
+  color: white;
+  box-shadow: 0 2px 12px #0003;
+}
+.attach-button {
+  margin-top: 16px;
+}
+.attach-photos {
+  display: grid;
+  gap: 13px;
+  overflow-wrap: anywhere;
+}
+.attach-photos p,
+.attach-photos small {
+  color: var(--text);
+  line-height: 1.5;
+}
+.attach-photos .actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0;
+}
+.attach-photos .actions button {
+  padding: 0 6px;
+  font-size: 13px;
+  min-height: 44px;
+}
+.attach-photos .link {
+  min-height: 40px;
+}
+.photo-review {
+  height: min(34dvh, 310px);
+  display: flex;
+  flex-direction: column;
+  background: #edf1f8;
+  border-radius: 12px;
 }
 .page-view .link {
   color: #abc5ff;

@@ -72,6 +72,8 @@ let member = null
 let scans = 0
 let infoRequests = 0
 let uploads = 0
+const attachments = new Map()
+let rejectPhoto = false
 const downloads = []
 let resetRequests = 0
 let passwordChanges = 0
@@ -325,18 +327,35 @@ await page.route(cloud.url + '/**', async (route) => {
     }
     if (method === 'GET') {
       downloads.push(path.split('/').at(-1))
+      if (rejectPhoto)
+        return route.fulfill({
+          status: 404,
+          json: { message: 'missing' },
+          headers: { 'access-control-allow-origin': url },
+        })
       return route.fulfill({
-        body: original,
+        body: attachments.get(path.split('/').at(-1)) || original,
         contentType: 'image/png',
         headers: { 'access-control-allow-origin': url },
       })
     }
     if (method === 'POST') {
       uploads++
+      if (rejectPhoto)
+        return route.fulfill({
+          status: 400,
+          json: { message: 'failed' },
+          headers: { 'access-control-allow-origin': url },
+        })
       const data = await new Response(req.postDataBuffer(), {
         headers: { 'content-type': req.headers()['content-type'] },
       }).formData()
-      original = Buffer.from(await data.get('').arrayBuffer())
+      const bytes = Buffer.from(await data.get('').arrayBuffer())
+      if (path.endsWith('/0')) original = bytes
+      else {
+        assert.notEqual(req.headers()['x-upsert'], 'true')
+        attachments.set(path.split('/').at(-1), bytes)
+      }
       return send({ Key: path })
     }
   }
@@ -588,6 +607,36 @@ try {
     await checkFullPage()
   }
   assert.deepEqual(downloads, ['0'])
+  const screen = await page.context().newCDPSession(page)
+  await screen.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+  const touch = (type, ...xs) =>
+    screen.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: xs.map((x, id) => ({ x, y: 350, id })),
+    })
+  const swipe = async (a, b) => {
+    await touch('touchStart', a)
+    await touch('touchMove', b)
+    await touch('touchEnd')
+  }
+  await touch('touchStart', 150, 230)
+  await touch('touchMove', 85, 295)
+  await touch('touchEnd')
+  await page.getByRole('button', { name: 'Fit page' }).waitFor()
+  assert(
+    await preview.locator('canvas').evaluate((c) => c.getBoundingClientRect().width > innerWidth * 1.6),
+  )
+  await swipe(300, 80)
+  await preview.getByText('1 / 2').waitFor()
+  await click('Fit page')
+  await swipe(310, 80)
+  await preview.getByText('2 / 2').waitFor()
+  await checkFullPage()
+  await swipe(80, 310)
+  await preview.getByText('1 / 2').waitFor()
+  await checkFullPage()
+  await screen.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+  console.log('Passed two-finger zoom, pan, fit and swipes in both directions.')
   await click('Next page')
   await page.waitForFunction(() => {
     const c = document.querySelector('canvas')
@@ -614,6 +663,53 @@ try {
   assert.deepEqual(downloads, ['0', '1'])
   console.log('Passed full-page fit, rotation, multi-page viewing, tap, Back and Escape.')
   console.log('Passed loading saved photos only when opened.')
+  const oldFile = original
+  const oldRecord = structuredClone(row)
+  await click('Add photos')
+  const input = page.locator('dialog input[type=file]')
+  await input.setInputFiles({ name: 'copy.png', mimeType: 'image/png', buffer: original })
+  await click('Save 1 photo')
+  await page.getByText('This photo is already included.').waitFor()
+  await click('Remove')
+  await page.evaluate(async () => {
+    const input = document.querySelector('dialog input[type=file]')
+    const transfer = new DataTransfer()
+    const c = document.createElement('canvas')
+    for (const color of ['orange', 'cyan']) {
+      c.getContext('2d').fillStyle = color
+      c.getContext('2d').fillRect(0, 0, c.width, c.height)
+      transfer.items.add(
+        new File([await new Promise((resolve) => c.toBlob(resolve))], color + '.png', {
+          type: 'image/png',
+        }),
+      )
+    }
+    input.files = transfer.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await click('Next photo')
+  rejectPhoto = true
+  await click('Save 2 photos')
+  await page.getByText(/Could not add the photo/).waitFor()
+  assert.deepEqual(row, oldRecord)
+  rejectPhoto = false
+  await click('Save 2 photos')
+  await details.getByText('3 / 4').waitFor()
+  assert.equal(original, oldFile)
+  assert.deepEqual({ ...row, files: row.files.slice(0, 2) }, oldRecord)
+  assert.equal(row.files.length, 4)
+  assert.equal(attachments.size, 2)
+  await click('Close')
+  await page.reload()
+  await click('Cloud sample')
+  await checkFullPage()
+  for (let i = 2; i <= 4; i++) {
+    await click('Next page')
+    await preview.getByText(i + ' / 4').waitFor()
+    await checkFullPage()
+  }
+  await click('Record details')
+  console.log('Passed duplicate prevention, attachment retry, original preservation and reopening.')
   await click('Delete record')
   await click('Delete permanently')
   await page.getByText('Your archive is ready').waitFor()

@@ -166,6 +166,65 @@ export function connectCloud(config: { url: string; key: string }) {
     const [records, members] = await Promise.all([getRecords(), getMembers()])
     return { user: toPerson(user), members, records }
   }
+  async function appendPhotos(uid: string, id: string, form: FormData) {
+    const load = async (): Promise<Row> =>
+      checked(await client.from(table).select('*').eq('owner_id', uid).eq('id', id).single())
+    const before = await load()
+    const start = before.files.length
+    const source = form.getAll('file')
+    if (String(start) !== form.get('append') || (before.member_id || '') !== form.get('member_id'))
+      throw Error('This record changed. Refresh your library before adding photos.')
+    if (!source.length || source.length + start > 10) throw Error('Up to 10 files per record.')
+    const extra: Doc['files'] = []
+    const blobs: Blob[] = []
+    let total = 0
+    for (const blob of source) {
+      if (
+        typeof blob === 'string' ||
+        !blob.size ||
+        !['image/jpeg', 'image/png', 'image/webp'].includes(blob.type)
+      )
+        throw Error('Choose JPEG, PNG or WebP photos.')
+      total += blob.size
+      if (total > 15 * 1024 * 1024) throw Error('Add at most 15 MB at a time.')
+      const sha256 = await fingerprint(blob)
+      if ([...before.files, ...extra].some((f) => f.sha256 === sha256))
+        throw Error('This photo is already included.')
+      extra.push({ mime: blob.type, angle: 0, sha256 })
+      blobs.push(blob)
+    }
+    const written: string[] = []
+    try {
+      for (const [i, blob] of blobs.entries()) {
+        const path = [uid, id, start + i].join('/')
+        const result = await files.upload(path, blob, {
+          upsert: false,
+          cacheControl: '0',
+          contentType: blob.type,
+        })
+        if (result.error) {
+          // A lost upload response can leave our exact photo in the next slot.
+          const existing = await files.download(path)
+          if (!existing.data || (await fingerprint(existing.data)) !== extra[i].sha256)
+            throw Error('Could not add the photo. Refresh the record and try again.')
+        } else written.push(path)
+      }
+      let query = client
+        .from(table)
+        .update({ files: [...before.files, ...extra] })
+        .eq('owner_id', uid)
+        .eq('id', id)
+        .eq('files', JSON.stringify(before.files))
+      query = before.member_id ? query.eq('member_id', before.member_id) : query.is('member_id', null)
+      return toDoc(checked(await query.select().single()))
+    } catch (e) {
+      const current = await load()
+      if (extra.every((photo, i) => current.files[start + i]?.sha256 === photo.sha256))
+        return toDoc(current)
+      if (current.files.length === start && written.length) await files.remove(written)
+      throw e
+    }
+  }
   async function upload(uid: string, id: string, form: FormData) {
     const member_id = form.get('member_id') || null
     const source = form.getAll('file')
@@ -383,6 +442,8 @@ export function connectCloud(config: { url: string; key: string }) {
     const match = path.match(/^records\/([a-f0-9-]{36})(?:\/([0-9]))?$/)
     if (!match) throw Error('Unavailable in the Supabase trial.')
     const [, id, index] = match
+    if (method === 'POST' && body instanceof FormData && body.has('append'))
+      return appendPhotos(uid, id, body)
     if (method === 'POST' && body instanceof FormData) return upload(uid, id, body)
     if (method === 'HEAD' && index !== undefined) {
       const info = checked(await files.info([uid, id, index].join('/')))

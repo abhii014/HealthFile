@@ -322,6 +322,27 @@ export function app(database, cloud = null) {
           if (![0, 90, 180, 270].includes(angle)) fail('Check rotation.')
           files.push({ bytes, mime: detect(bytes), angle })
         }
+        if (data.has('append')) {
+          transaction(() => {
+            const doc = record(id, uid)
+            const layout = doc.files
+            if (
+              String(layout.length) !== data.get('append') ||
+              (doc.member_id || '') !== data.get('member_id')
+            )
+              fail('This record changed. Refresh before adding photos.')
+            if (layout.length + files.length > 10) fail('Up to 10 files per record.')
+            for (const { mime, bytes } of files) {
+              if (!mime.startsWith('image/')) fail('Choose photos only.')
+              const sha256 = digest(bytes)
+              if (layout.some((f) => f.sha256 === sha256)) fail('This photo is already included.')
+              run('INSERT INTO originals VALUES(?,?,?)', id, layout.length, bytes)
+              layout.push({ mime, angle: 0, sha256 })
+            }
+            run('UPDATE records SET files=? WHERE id=? AND owner=?', JSON.stringify(layout), id, uid)
+          })
+          return send(record(id, uid))
+        }
         if (files.some((f) => f.mime === 'application/pdf') && files.length > 1)
           fail('Upload one PDF at a time.')
         if (!get('SELECT id FROM records WHERE id=? AND owner=?', id, uid)) {

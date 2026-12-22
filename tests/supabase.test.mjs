@@ -65,10 +65,30 @@ test('Apply the trial migration and verify ownership of documents and storage pa
       'utf8',
     ),
   )
+  await pg.exec(
+    await readFile(
+      new URL('../supabase/migrations/20261222095343_append_photos.sql', import.meta.url),
+      'utf8',
+    ),
+  )
   await pg.exec('set role anon')
   await assert.rejects(pg.query('select * from public.healthfile_members'), /permission denied/)
   await pg.exec('set role authenticated')
   assert.equal((await one('select member_id from public.healthfile_records')).member_id, null)
+  const append = 'update public.healthfile_records set files=files || $1::jsonb'
+  const photo = JSON.stringify([{ mime: 'image/jpeg', angle: 0, sha256: 'b'.repeat(64) }])
+  await assert.rejects(pg.query(append, [photo]), /Missing uploaded photo/)
+  await pg.query("insert into storage.objects values ('healthfile-originals',$1)", [a + '/' + id + '/1'])
+  await assert.rejects(pg.query(append, ['[{}]']), /Invalid photo metadata/)
+  assert.equal((await pg.query(append, [photo])).affectedRows, 1)
+  await assert.rejects(
+    pg.query('update public.healthfile_records set files=files - 1'),
+    /Invalid photo count/,
+  )
+  await assert.rejects(
+    pg.query('update public.healthfile_records set files=(files - 0) || files'),
+    /cannot be replaced/,
+  )
   assert.deepEqual((await one('select entries from public.healthfile_records')).entries, [])
   const entries = [{ kind: 'lab', name: 'Demo marker', value: '<4.2', unit: 'U/L', range: '2–6' }]
   await pg.query('update public.healthfile_records set entries=$1', [JSON.stringify(entries)])
@@ -82,6 +102,7 @@ test('Apply the trial migration and verify ownership of documents and storage pa
   await pg.exec("update public.healthfile_members set name='Mira K'")
   assert.equal((await one('select name from public.healthfile_members')).name, 'Mira K')
   await pg.exec("set test.uid='" + b + "'")
+  assert.equal((await pg.query(append, [photo])).affectedRows, 0)
   assert.equal((await pg.query("update public.healthfile_records set entries='[]'")).affectedRows, 0)
   assert.equal((await one('select count(*) as n from public.healthfile_members')).n, 0)
   assert.equal((await pg.query('delete from public.healthfile_members')).affectedRows, 0)
@@ -102,6 +123,6 @@ test('Apply the trial migration and verify ownership of documents and storage pa
   assert.deepEqual((await one('select entries from public.healthfile_records')).entries, entries)
   await pg.exec('update public.healthfile_records set member_id=null')
   assert.equal((await pg.query('delete from public.healthfile_members')).affectedRows, 1)
-  assert.equal((await pg.query('delete from storage.objects')).affectedRows, 1)
+  assert.equal((await pg.query('delete from storage.objects')).affectedRows, 2)
   assert.equal((await pg.query('delete from public.healthfile_records')).affectedRows, 1)
 })
