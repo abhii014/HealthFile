@@ -72,6 +72,7 @@ let member = null
 let scans = 0
 let infoRequests = 0
 let uploads = 0
+const downloads = []
 let resetRequests = 0
 let passwordChanges = 0
 let libraryRequests = 0
@@ -322,12 +323,14 @@ await page.route(cloud.url + '/**', async (route) => {
       original = false
       return send([])
     }
-    if (method === 'GET')
+    if (method === 'GET') {
+      downloads.push(path.split('/').at(-1))
       return route.fulfill({
         body: original,
         contentType: 'image/png',
         headers: { 'access-control-allow-origin': url },
       })
+    }
     if (method === 'POST') {
       uploads++
       const data = await new Response(req.postDataBuffer(), {
@@ -482,7 +485,8 @@ try {
   await page.getByText(/Camera access is off/).waitFor()
   const picker = page.waitForEvent('filechooser')
   await click('Choose files')
-  const largePhotos = await page.evaluateHandle(async () => {
+  await picker
+  await page.evaluate(async () => {
     const canvas = document.createElement('canvas')
     canvas.width = 4096
     canvas.height = 3072
@@ -496,15 +500,12 @@ try {
     }
     canvas.width = canvas.height = 0
     window.photoDecodes = []
-    return files
-  })
-  await (await picker).element().evaluate((input, photos) => {
+    const input = document.querySelector('dialog input[type=file]')
     const transfer = new DataTransfer()
-    for (const photo of photos) transfer.items.add(photo)
+    for (const photo of files) transfer.items.add(photo)
     input.files = transfer.files
     input.dispatchEvent(new Event('change', { bubbles: true }))
-  }, largePhotos)
-  await largePhotos.dispose()
+  })
   await page.locator('canvas').waitFor()
   assert.deepEqual(await page.evaluate(() => window.photoDecodes), [1080])
   assert.equal(await page.locator('canvas').evaluate((c) => Math.max(c.width, c.height)), 1080)
@@ -526,6 +527,7 @@ try {
   await click('Close')
   assert.equal(row.doctor, 'Dr. Julia Smith')
   assert(original.length > 0)
+  row.files.push({ ...row.files[0], angle: 90 })
   await page.reload()
   await page.getByRole('button', { name: 'Home', exact: true }).waitFor()
   for (const width of [320, 390, 430]) {
@@ -543,6 +545,14 @@ try {
   await click('Close')
   await click('Cloud sample')
   await page.locator('canvas').waitFor()
+  assert.deepEqual(downloads, ['0'])
+  await click('Next page')
+  await page.waitForFunction(() => {
+    const c = document.querySelector('canvas')
+    return c && c.width > c.height
+  })
+  assert.deepEqual(downloads, ['0', '1'])
+  console.log('Passed loading saved photos only when opened.')
   await click('Delete record')
   await click('Delete permanently')
   await page.getByText('Your archive is ready').waitFor()
