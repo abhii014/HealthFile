@@ -1054,6 +1054,39 @@ dialog.page-view[open] {
   min-height: 44px;
   white-space: nowrap;
 }
+.page-view .tools .remove-photo {
+  color: #ffb6b6;
+  margin-left: 8px;
+}
+@media (max-width: 390px) {
+  .has-photo-delete .return-details span {
+    display: none;
+  }
+}
+.photo-delete {
+  display: grid;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.photo-delete p {
+  color: var(--text);
+  line-height: 1.5;
+}
+.photo-delete .actions {
+  margin: 0;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.photo-delete .actions button {
+  flex: auto;
+  padding-inline: 10px;
+  min-height: 44px;
+}
+.delete-one {
+  margin-top: 12px;
+  min-height: 44px;
+}
 .page-view .fit-page {
   padding: 0;
   position: relative;

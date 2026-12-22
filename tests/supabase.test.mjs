@@ -71,6 +71,12 @@ test('Apply the trial migration and verify ownership of documents and storage pa
       'utf8',
     ),
   )
+  await pg.exec(
+    await readFile(
+      new URL('../supabase/migrations/20261222100502_remove_one_photo.sql', import.meta.url),
+      'utf8',
+    ),
+  )
   await pg.exec('set role anon')
   await assert.rejects(pg.query('select * from public.healthfile_members'), /permission denied/)
   await pg.exec('set role authenticated')
@@ -102,6 +108,8 @@ test('Apply the trial migration and verify ownership of documents and storage pa
   await pg.exec("update public.healthfile_members set name='Mira K'")
   assert.equal((await one('select name from public.healthfile_members')).name, 'Mira K')
   await pg.exec("set test.uid='" + b + "'")
+  const markPhoto = `update public.healthfile_records set files=jsonb_set(files,'{1,removing}','true')`
+  assert.equal((await pg.query(markPhoto)).affectedRows, 0)
   assert.equal((await pg.query(append, [photo])).affectedRows, 0)
   assert.equal((await pg.query("update public.healthfile_records set entries='[]'")).affectedRows, 0)
   assert.equal((await one('select count(*) as n from public.healthfile_members')).n, 0)
@@ -120,6 +128,27 @@ test('Apply the trial migration and verify ownership of documents and storage pa
   assert.equal((await pg.query('delete from public.healthfile_records')).affectedRows, 0)
   assert.equal((await pg.query('delete from storage.objects')).affectedRows, 0)
   await pg.exec("set test.uid='" + a + "'")
+  await assert.rejects(
+    pg.query("update public.healthfile_records set files=jsonb_set(files,'{0,removing}','true')"),
+    /Invalid photo count/,
+  )
+  assert.equal((await pg.query(markPhoto)).affectedRows, 1)
+  const keepPdf =
+    "update public.healthfile_records set files=jsonb_set(files - 1,'{0,slot}',to_jsonb('0'::text))"
+  await assert.rejects(pg.query(keepPdf), /pending photo removal/)
+  await pg.query('delete from storage.objects where name=$1', [a + '/' + id + '/1'])
+  await assert.rejects(
+    pg.query('update public.healthfile_records set files=files - 0'),
+    /pending photo removal/,
+  )
+  assert.equal((await pg.query(keepPdf)).affectedRows, 1)
+  const slot = '30000000-0000-4000-8000-000000000003'
+  await pg.query("insert into storage.objects values ('healthfile-originals',$1)", [
+    a + '/' + id + '/' + slot,
+  ])
+  const keyed = [{ ...JSON.parse(photo)[0], slot }]
+  assert.equal((await pg.query(append, [JSON.stringify(keyed)])).affectedRows, 1)
+  await assert.rejects(pg.query(append, [JSON.stringify(keyed)]), /Invalid photo key/)
   assert.deepEqual((await one('select entries from public.healthfile_records')).entries, entries)
   await pg.exec('update public.healthfile_records set member_id=null')
   assert.equal((await pg.query('delete from public.healthfile_members')).affectedRows, 1)

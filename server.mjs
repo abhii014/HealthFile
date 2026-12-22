@@ -302,9 +302,33 @@ export function app(database, cloud = null) {
           )
         return send({ id, name, relationship })
       }
+      const removal = path.match(/^\/api\/records\/([a-f0-9-]{36})\/photos\/([0-9])$/)
+      if (removal && method === 'DELETE') {
+        const expected = await json(req)
+        const id = removal[1],
+          index = Number(removal[2])
+        transaction(() => {
+          const current = record(id, uid)
+          const layout = current.files
+          if (
+            current.member_id !== expected.member_id ||
+            JSON.stringify(layout) !== JSON.stringify(expected.files)
+          )
+            fail('Refresh the record before deleting a photo.', 409)
+          if (layout.length <= 1 || !layout[index]?.mime.startsWith('image/'))
+            fail('Select a photo and keep at least one file.')
+          run('DELETE FROM originals WHERE record=? AND idx=?', id, index)
+          for (let i = index + 1; i < layout.length; i++)
+            run('UPDATE originals SET idx=? WHERE record=? AND idx=?', i - 1, id, i)
+          layout.splice(index, 1)
+          run('UPDATE records SET files=? WHERE id=? AND owner=?', JSON.stringify(layout), id, uid)
+        })
+        return send(record(id, uid))
+      }
       const match = path.match(/^\/api\/records\/([a-f0-9-]{36})(?:\/(\d+))?$/)
       if (!match) fail('Not found', 404)
       const [, id, idx] = match
+      if (idx !== undefined && method !== 'GET') fail('Unsupported file action.', 405)
       if (method === 'POST' && idx === undefined) {
         const bytes = await body(req, 15 * 1024 * 1024 + 65536)
         const data = await new Response(bytes, {

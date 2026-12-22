@@ -156,7 +156,7 @@ function Preview({
 }
 
 export function RecordDialog({
-  doc,
+  doc: initialDoc,
   member,
   preset,
   mode,
@@ -167,7 +167,9 @@ export function RecordDialog({
   records,
   viewExisting,
 }: Props) {
+  const [doc, setDoc] = useState(initialDoc)
   const [saved, setSaved] = useState(doc)
+  const displayed = useRef(initialDoc?.files)
   const [expanded, setExpanded] = useState(mode === 'preview')
   const previewToggle = useRef<HTMLButtonElement>(null)
   const wasExpanded = useRef(expanded)
@@ -272,6 +274,54 @@ export function RecordDialog({
   const source = files[index]
   const pdf = source?.blob.type === 'application/pdf'
   const url = 'records/' + id
+  const removingPhoto = confirm === 'photo'
+  const selectedFile = displayed.current?.[index]
+  const pendingPhoto = displayed.current?.findIndex((file) => file.removing) ?? -1
+  const canRemovePhoto =
+    !!saved &&
+    !!page &&
+    !editing &&
+    !scanning &&
+    !busy &&
+    (displayed.current?.length ?? 0) > 1 &&
+    selectedFile?.mime.startsWith('image/') &&
+    (pendingPhoto < 0 || pendingPhoto === index)
+  function askPhoto() {
+    if (!canRemovePhoto) return
+    setError('')
+    setConfirm('photo')
+  }
+  function cancelPhoto() {
+    setError('')
+    setConfirm('')
+  }
+  async function removePhoto() {
+    if (!canRemovePhoto || !saved || !displayed.current || !removingPhoto) return
+    setBusy('Deleting photo…')
+    setError('')
+    try {
+      const updated: Doc = await api(url + '/photos/' + index, 'DELETE', {
+        files: displayed.current,
+        member_id: saved.member_id,
+      })
+      displayed.current = updated.files
+      setConfirm('')
+      setPages([])
+      setFiles([])
+      setLoading(true)
+      setPos(Math.min(pos, pages.length - 2))
+      setZoom(100)
+      setDoc(updated)
+      setSaved(updated)
+      setD(updated)
+      change(updated)
+      notice('Photo deleted')
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setBusy('')
+    }
+  }
   async function attach() {
     if (!saved || !photos.length || busy) return
     setError('')
@@ -279,9 +329,11 @@ export function RecordDialog({
     try {
       const form = new FormData()
       form.set('append', String(saved.files.length))
+      if (displayed.current) form.set('layout', JSON.stringify(displayed.current))
       form.set('member_id', saved.member_id || '')
       for (const { blob } of photos) form.append('file', blob)
       const updated: Doc = await api(url, 'POST', form)
+      displayed.current = updated.files
       const extra = photos.map(({ blob }, i) =>
         remotePhoto(saved.files.length + i, 0, async () => blob, extraLife.current.signal),
       )
@@ -307,7 +359,12 @@ export function RecordDialog({
       const ctrl = new AbortController()
       setPages(
         doc.files.map((file, i) =>
-          remotePhoto(i, file.angle, () => api(url + '/' + i, 'GET', undefined, true), ctrl.signal),
+          remotePhoto(
+            i,
+            file.angle,
+            () => api(url + '/' + (file.slot ?? i), 'GET', undefined, true),
+            ctrl.signal,
+          ),
         ),
       )
       setLoading(false)
@@ -318,7 +375,7 @@ export function RecordDialog({
     setError('')
     Promise.all(
       doc.files.slice(0, 1).map(async (file, i) => ({
-        blob: await api(url + '/' + i, 'GET', undefined, true),
+        blob: await api(url + '/' + (file.slot ?? i), 'GET', undefined, true),
         angle: file.angle,
       })),
     )
@@ -334,7 +391,7 @@ export function RecordDialog({
     return () => {
       active = false
     }
-  }, [retry])
+  }, [retry, doc])
   useEffect(() => {
     if (lazyPhotos) return
     if (!files.length) {
@@ -356,7 +413,7 @@ export function RecordDialog({
               remotePhoto(
                 i + 1,
                 file.angle,
-                () => api(url + '/' + (i + 1), 'GET', undefined, true),
+                () => api(url + '/' + (file.slot ?? i + 1), 'GET', undefined, true),
                 extraLife.current.signal,
               ),
             ) || []
@@ -488,7 +545,7 @@ export function RecordDialog({
         files.length,
         records,
         async (record, index, sizes) => {
-          const path = 'records/' + record.id + '/' + index
+          const path = 'records/' + record.id + '/' + (record.files[index].slot ?? index)
           if (cloudMode) {
             const size = await api(path, 'HEAD')
             if (Number.isFinite(size) && !sizes.has(size)) return { size }
@@ -625,6 +682,7 @@ export function RecordDialog({
           form.append('angle', String(f.angle))
         })
         row = (await api(url, 'POST', form)) as Doc
+        displayed.current = row.files
         change(row)
         setSaved(row)
       }
@@ -701,39 +759,43 @@ export function RecordDialog({
   )
   return (
     <Dialog
-      expanded={expanded}
+      expanded={expanded && !removingPhoto}
       title={
-        expanded
-          ? 'Full page preview'
-          : adding
-            ? 'Add photos'
-            : saved
-              ? editing
-                ? 'Review details'
-                : 'Record details'
-              : mode === 'scan'
-                ? 'Scan document'
-                : 'Add record'
+        removingPhoto
+          ? 'Delete photo?'
+          : expanded
+            ? 'Full page preview'
+            : adding
+              ? 'Add photos'
+              : saved
+                ? editing
+                  ? 'Review details'
+                  : 'Record details'
+                : mode === 'scan'
+                  ? 'Scan document'
+                  : 'Add record'
       }
-      wide={!adding && !cameraOpen && !pending && (files.length > 0 || !!saved)}
+      wide={!removingPhoto && !adding && !cameraOpen && !pending && (files.length > 0 || !!saved)}
       lock={!!busy}
       close={() =>
-        expanded
-          ? setExpanded(false)
-          : cameraOpen
-            ? setCameraOpen(false)
-            : adding
-              ? cancelPhotos()
-              : pending
-                ? cancelUpload()
-                : confirm
-                  ? setConfirm('')
-                  : changed || (!saved && files.length)
-                    ? setConfirm('discard')
-                    : close()
+        removingPhoto
+          ? cancelPhoto()
+          : expanded
+            ? setExpanded(false)
+            : cameraOpen
+              ? setCameraOpen(false)
+              : adding
+                ? cancelPhotos()
+                : pending
+                  ? cancelUpload()
+                  : confirm
+                    ? setConfirm('')
+                    : changed || (!saved && files.length)
+                      ? setConfirm('discard')
+                      : close()
       }
     >
-      {!expanded && (
+      {(!expanded || removingPhoto) && (
         <div className="filing-for">
           Record for <b>{member ? member.name : 'Me'}</b>
           {preset && !saved && d.doctor && <> · {d.doctor}</>}
@@ -913,6 +975,27 @@ export function RecordDialog({
             Cancel upload
           </button>
         </section>
+      ) : removingPhoto && saved && page ? (
+        <section className="pad photo-delete">
+          <h3>
+            {titleOf(saved)} · Page {pos + 1} of {pages.length}
+          </h3>
+          <div className="photo-review">
+            <Preview page={page} zoom={100} expanded={false} fitPage />
+          </div>
+          <p>
+            Only this photo will be permanently deleted. The record, its other files and saved details
+            will stay.
+          </p>
+          <div className="actions">
+            <button className="secondary" disabled={!!busy} onClick={cancelPhoto}>
+              Cancel
+            </button>
+            <button className="danger" disabled={!!busy} onClick={removePhoto}>
+              {busy || 'Delete this photo'}
+            </button>
+          </div>
+        </section>
       ) : confirm ? (
         <section className="pad">
           <h3>
@@ -997,16 +1080,23 @@ export function RecordDialog({
       ) : (
         <div className="split">
           <section className="viewer">
-            <div className={'tools' + (pages.length > 1 ? ' many-pages' : '')}>
+            <div
+              className={
+                'tools' +
+                (pages.length > 1 ? ' many-pages' : '') +
+                (expanded && canRemovePhoto ? ' has-photo-delete' : '')
+              }
+            >
               {expanded && (
                 <>
                   <button
                     ref={previewToggle}
                     className="return-details"
+                    aria-label="Record details"
                     onClick={() => setExpanded(false)}
                   >
                     <ArrowLeft />
-                    Record details
+                    <span>Record details</span>
                   </button>
                   <span className="grow" />
                 </>
@@ -1031,6 +1121,16 @@ export function RecordDialog({
                     <ChevronRight />
                   </button>
                 </>
+              )}
+              {expanded && canRemovePhoto && (
+                <button
+                  className="icon remove-photo"
+                  aria-label="Delete photo"
+                  title="Delete photo"
+                  onClick={askPhoto}
+                >
+                  <Trash2 />
+                </button>
               )}
               {!expanded && (
                 <>
@@ -1163,7 +1263,18 @@ export function RecordDialog({
                   </div>
                   <StarButton active={saved.starred} toggle={toggle} />
                 </div>
-                {saved.files.length < 10 ? (
+                {canRemovePhoto && (
+                  <button className="link red block delete-one" onClick={askPhoto}>
+                    <Trash2 />
+                    {selectedFile?.removing ? 'Finish deleting photo' : 'Delete photo'}
+                  </button>
+                )}
+                {pendingPhoto >= 0 ? (
+                  <p className="tip">
+                    Photo removal was interrupted. Open page{' '}
+                    {pages.findIndex((p) => p.source === pendingPhoto) + 1} to finish.
+                  </p>
+                ) : saved.files.length < 10 ? (
                   <button
                     className="secondary block attach-button"
                     disabled={loading || !!busy || !pages.length}

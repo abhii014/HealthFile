@@ -166,11 +166,66 @@ export function connectCloud(config: { url: string; key: string }) {
     const [records, members] = await Promise.all([getRecords(), getMembers()])
     return { user: toPerson(user), members, records }
   }
+  async function deletePhoto(
+    uid: string,
+    id: string,
+    i: number,
+    expected: Pick<Doc, 'files' | 'member_id'>,
+  ) {
+    const layout = expected.files
+    if (layout.length < 2 || !layout[i]?.mime.startsWith('image/'))
+      throw Error('Choose a photo from a record with more than one file.')
+    const stale = 'This record changed. Refresh your library and check the selected photo.'
+    const load = async (): Promise<Row> =>
+      checked(await client.from(table).select('*').eq('owner_id', uid).eq('id', id).single())
+    const update = async (from: Doc['files'], to: Doc['files']): Promise<Row> => {
+      let q = client
+        .from(table)
+        .update({ files: to })
+        .eq('owner_id', uid)
+        .eq('id', id)
+        .eq('files', JSON.stringify(from))
+      q = expected.member_id ? q.eq('member_id', expected.member_id) : q.is('member_id', null)
+      const result = await q.select().single()
+      if (result.error || !result.data)
+        throw Error('Could not finish deleting the photo. Check your connection and retry.')
+      return result.data
+    }
+    const current = await load()
+    if (current.member_id !== expected.member_id) throw Error(stale)
+    const same = (a: Doc['files'], b: Doc['files']) =>
+      a.length === b.length &&
+      a.every(
+        (f, k) =>
+          f.slot === b[k].slot &&
+          f.sha256 === b[k].sha256 &&
+          f.mime === b[k].mime &&
+          f.angle === b[k].angle &&
+          !!f.removing === !!b[k].removing,
+      )
+    const next = layout.map((f, k) => ({ ...f, slot: f.slot ?? String(k) })).filter((_, k) => k !== i)
+    const reserved = layout.map((f, k) => (k === i ? { ...f, removing: true } : f))
+    // Safe to retry if the last response was lost. Never delete by display position alone.
+    if (same(current.files, next)) return toDoc(current)
+    if (!same(current.files, layout) && !same(current.files, reserved)) throw Error(stale)
+    if (current.files.some((f, k) => f.removing && k !== i))
+      throw Error('Finish the other photo removal first.')
+    const locked = current.files[i].removing ? current : await update(current.files, reserved)
+    const key = locked.files[i].slot ?? String(i)
+    if (!/^(?:[0-9]|[0-9a-f-]{36})$/.test(key)) throw Error(stale)
+    const result = await files.remove([[uid, id, key].join('/')])
+    if (result.error) throw Error('Photo removal interrupted. Retry to finish.')
+    // The database also checks the object is gone and all other files are intact.
+    return toDoc(await update(locked.files, next))
+  }
   async function appendPhotos(uid: string, id: string, form: FormData) {
     const load = async (): Promise<Row> =>
       checked(await client.from(table).select('*').eq('owner_id', uid).eq('id', id).single())
     const before = await load()
     const start = before.files.length
+    if (before.files.some((f) => f.removing)) throw Error('Finish the pending photo removal first.')
+    if (form.has('layout') && JSON.stringify(before.files) !== form.get('layout'))
+      throw Error('This record changed. Refresh your library first.')
     const source = form.getAll('file')
     if (String(start) !== form.get('append') || (before.member_id || '') !== form.get('member_id'))
       throw Error('This record changed. Refresh your library before adding photos.')
@@ -190,13 +245,18 @@ export function connectCloud(config: { url: string; key: string }) {
       const sha256 = await fingerprint(blob)
       if ([...before.files, ...extra].some((f) => f.sha256 === sha256))
         throw Error('This photo is already included.')
-      extra.push({ mime: blob.type, angle: 0, sha256 })
+      extra.push({
+        mime: blob.type,
+        angle: 0,
+        sha256,
+        ...(before.files[0].slot ? { slot: crypto.randomUUID() } : {}),
+      })
       blobs.push(blob)
     }
     const written: string[] = []
     try {
       for (const [i, blob] of blobs.entries()) {
-        const path = [uid, id, start + i].join('/')
+        const path = [uid, id, extra[i].slot ?? start + i].join('/')
         const result = await files.upload(path, blob, {
           upsert: false,
           cacheControl: '0',
@@ -439,9 +499,14 @@ export function connectCloud(config: { url: string; key: string }) {
       if (result.error) throw result.error
       return toPerson(result.data.user)
     }
-    const match = path.match(/^records\/([a-f0-9-]{36})(?:\/([0-9]))?$/)
+    const removal = path.match(/^records\/([a-f0-9-]{36})\/photos\/([0-9])$/)
+    if (removal && method === 'DELETE')
+      return deletePhoto(uid, removal[1], Number(removal[2]), body as Pick<Doc, 'files' | 'member_id'>)
+    const match = path.match(/^records\/([a-f0-9-]{36})(?:\/([0-9]|[0-9a-f-]{36}))?$/)
     if (!match) throw Error('Unavailable in the Supabase trial.')
     const [, id, index] = match
+    if (index !== undefined && method !== 'GET' && method !== 'HEAD')
+      throw Error('Unsupported file action.')
     if (method === 'POST' && body instanceof FormData && body.has('append'))
       return appendPhotos(uid, id, body)
     if (method === 'POST' && body instanceof FormData) return upload(uid, id, body)
@@ -470,7 +535,7 @@ export function connectCloud(config: { url: string; key: string }) {
         await client.from(table).select('files').eq('owner_id', uid).eq('id', id).single(),
       )
       const { error } = await files.remove(
-        row.files.map((_: unknown, i: number) => [uid, id, i].join('/')),
+        row.files.map((f: Doc['files'][number], i: number) => [uid, id, f.slot ?? i].join('/')),
       )
       if (error) throw Error(error.message)
       checked(await client.from(table).delete().eq('owner_id', uid).eq('id', id).select('id').single())

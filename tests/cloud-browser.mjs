@@ -74,6 +74,8 @@ let infoRequests = 0
 let uploads = 0
 const attachments = new Map()
 let rejectPhoto = false
+let interruptDelete = false
+const removedSlots = []
 const downloads = []
 let resetRequests = 0
 let passwordChanges = 0
@@ -322,7 +324,19 @@ await page.route(cloud.url + '/**', async (route) => {
       return send({ size: original.length })
     }
     if (method === 'DELETE') {
-      original = false
+      const paths = req.postDataJSON().prefixes
+      if (interruptDelete)
+        return route.fulfill({
+          status: 400,
+          json: { message: 'interrupted' },
+          headers: { 'access-control-allow-origin': url },
+        })
+      for (const object of paths) {
+        const key = object.split('/').at(-1)
+        removedSlots.push(key)
+        if (key === '0') original = false
+        else attachments.delete(key)
+      }
       return send([])
     }
     if (method === 'GET') {
@@ -723,11 +737,66 @@ try {
     await preview.getByText(i + ' / 4').waitFor()
     await checkFullPage()
   }
-  await click('Record details')
   console.log('Passed duplicate prevention, attachment retry, original preservation and reopening.')
+  const prior = structuredClone(row)
+  const countBefore = removedSlots.length
+  const medicinePhoto = attachments.get('2')
+  await click('Previous page')
+  await checkFullPage()
+  await click('Delete photo')
+  await page.getByRole('dialog', { name: 'Delete photo?' }).locator('canvas').waitFor()
+  await page.getByText(/Page 3 of 4/).waitFor()
+  await click('Cancel')
+  await checkFullPage()
+  assert.deepEqual(row, prior)
+  assert.equal(removedSlots.length, countBefore)
+  await click('Delete photo')
+  interruptDelete = true
+  await click('Delete this photo')
+  await page.getByText(/Photo removal interrupted/).waitFor()
+  assert.equal(removedSlots.length, countBefore)
+  interruptDelete = false
+  await click('Delete this photo')
+  await preview.getByText('3 / 3').waitFor()
+  await checkFullPage()
+  assert.deepEqual(removedSlots.slice(countBefore), ['2'])
+  assert.deepEqual({ ...row, files: prior.files }, prior)
+  assert.deepEqual(
+    row.files.map((f) => f.slot),
+    ['0', '1', '3'],
+  )
+  assert.equal(downloads.at(-1), '3')
+  await click('Record details')
+  await click('Add photos')
+  await input.setInputFiles({ name: 'medicine.png', mimeType: 'image/png', buffer: medicinePhoto })
+  await click('Save 1 photo')
+  await details.getByText('4 / 4').waitFor()
+  const newKey = row.files[3].slot
+  assert.match(newKey, /^[0-9a-f-]{36}$/)
+  await click('Close')
+  await page.reload()
+  await click('Cloud sample')
+  await checkFullPage()
+  await click('Record details')
+  for (const n of [3, 2, 1]) {
+    await click('Delete photo')
+    await click('Delete this photo')
+    await details.locator('canvas').waitFor()
+    await page.waitForFunction(() => !document.querySelector('dialog .photo-delete'))
+    assert.equal(row.files.length, n)
+  }
+  assert.deepEqual(removedSlots.slice(countBefore), ['2', '0', '1', '3'])
+  assert.equal(downloads.at(-1), newKey)
+  assert.equal(await details.getByRole('button', { name: 'Delete photo', exact: true }).count(), 0)
+  assert.equal(row.files[0].slot, newKey)
+  assert.equal(row.title, prior.title)
+  console.log(
+    'Passed cancel, interrupted removal, stable file keys, re-attach, reload and last photo protection.',
+  )
   await click('Delete record')
   await click('Delete permanently')
   await page.getByText('Your archive is ready').waitFor()
+  assert.equal(removedSlots.at(-1), newKey)
   assert(!original && !row)
   await click('Family profiles')
   await click('Add family member')
