@@ -158,10 +158,10 @@ export function RecordDialog({
 }: Props) {
   const [saved, setSaved] = useState(doc)
   const [expanded, setExpanded] = useState(mode === 'preview')
-  const toggle = useRef<HTMLButtonElement>(null)
+  const previewToggle = useRef<HTMLButtonElement>(null)
   const wasExpanded = useRef(expanded)
   useEffect(() => {
-    if (wasExpanded.current !== expanded) toggle.current?.focus({ preventScroll: true })
+    if (wasExpanded.current !== expanded) previewToggle.current?.focus({ preventScroll: true })
     wasExpanded.current = expanded
   }, [expanded])
   const [d, setD] = useState<Details>(
@@ -834,7 +834,11 @@ export function RecordDialog({
             <div className={'tools' + (pages.length > 1 ? ' many-pages' : '')}>
               {expanded && (
                 <>
-                  <button ref={toggle} className="return-details" onClick={() => setExpanded(false)}>
+                  <button
+                    ref={previewToggle}
+                    className="return-details"
+                    onClick={() => setExpanded(false)}
+                  >
                     <ArrowLeft />
                     Record details
                   </button>
@@ -866,7 +870,7 @@ export function RecordDialog({
                 <>
                   {saved && (
                     <button
-                      ref={toggle}
+                      ref={previewToggle}
                       className="expand-page"
                       aria-label="Full screen"
                       disabled={!page || !!busy}
