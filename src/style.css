@@ -951,6 +951,115 @@ select {
   width: 100%;
   box-shadow: 0 2px 18px #253d6821;
 }
+.canvas[role='button'] {
+  cursor: zoom-in;
+}
+.canvas[role='button']:focus-visible {
+  outline: 3px solid #82acff;
+  outline-offset: -3px;
+}
+.fit-page {
+  overflow: hidden;
+  padding: 8px;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+}
+.fit-page .canvas,
+.fit-page canvas {
+  height: 100%;
+  width: 100%;
+  object-fit: contain;
+  box-shadow: none;
+}
+.fit-page p {
+  text-align: center;
+}
+.tools .expand-page {
+  color: var(--blue);
+  gap: 6px;
+  padding: 0 8px;
+  min-height: 40px;
+  border-radius: 9px;
+  white-space: nowrap;
+}
+.tools .expand-page:hover {
+  background: var(--pale);
+}
+@media (max-width: 450px) {
+  .many-pages .expand-page span {
+    display: none;
+  }
+}
+@media (max-width: 365px) {
+  .many-pages .zoom-value {
+    display: none;
+  }
+  .tools.many-pages {
+    gap: 1px;
+    padding-inline: 4px;
+  }
+}
+/* Keep the toolbar outside the image. Rotation only needs a layout change. */
+dialog.page-view {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  width: 100%;
+  max-height: none;
+  max-width: none;
+  border-radius: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+  color: white;
+  background: #0e1624;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+dialog.page-view[open] {
+  display: flex;
+  flex-direction: column;
+}
+.page-view .split,
+.page-view .viewer {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  background: transparent;
+}
+.page-view .tools {
+  flex: none;
+  padding: 3px 8px;
+  color: #eef3ff;
+  background: #17243a;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.page-view .tools .icon {
+  width: 44px;
+  height: 44px;
+  color: inherit;
+}
+.page-view .tools .icon:hover:not(:disabled),
+.return-details:hover {
+  background: #ffffff1a;
+}
+.return-details {
+  border-radius: 10px;
+  padding: 0 9px;
+  min-height: 44px;
+  white-space: nowrap;
+}
+.page-view .fit-page {
+  padding: 0;
+}
+.page-view .link {
+  color: #abc5ff;
+}
 .side {
   padding: 20px 24px 28px;
   overflow: auto;

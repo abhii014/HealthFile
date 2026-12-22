@@ -11,6 +11,7 @@ import {
   Sparkles,
   Check,
   Minus,
+  Maximize2,
   Plus,
   FilePlus2,
   Copy,
@@ -47,7 +48,7 @@ type Props = {
   doc?: Doc
   preset?: DoctorEntry
   member?: Member
-  mode: 'view' | 'edit' | 'add' | 'scan'
+  mode: 'view' | 'preview' | 'edit' | 'add' | 'scan'
   close: () => void
   change: (d: Doc) => void
   remove: (d: Doc) => void
@@ -67,12 +68,23 @@ const labels = {
 }
 const entryKeys = ['title', 'doctor', 'clinic', 'address', 'tags'] as const
 
-function Preview({ page, zoom }: { page: Page; zoom: number }) {
+function Preview({
+  page,
+  zoom,
+  expanded,
+  expand,
+}: {
+  page: Page
+  zoom: number
+  expanded: boolean
+  expand?: () => void
+}) {
   const zone = useRef<HTMLDivElement>(null)
   const [error, setError] = useState(false)
   const [waiting, setWaiting] = useState(true)
   const [retry, setRetry] = useState(0)
-  const size = compactMode ? (zoom > 125 ? 1500 : 1080) : 1700
+  const fit = expanded || (!!expand && zoom === 100)
+  const size = compactMode ? (expanded || zoom > 125 ? 1500 : 1080) : 1700
   useEffect(() => {
     let active = true
     const canvas = document.createElement('canvas')
@@ -98,7 +110,7 @@ function Preview({ page, zoom }: { page: Page; zoom: number }) {
     }
   }, [page, size, retry])
   return (
-    <div className="viewport">
+    <div className={fit ? 'viewport fit-page' : 'viewport'}>
       {waiting && <p role="status">Loading preview…</p>}
       {error && (
         <p>
@@ -108,7 +120,26 @@ function Preview({ page, zoom }: { page: Page; zoom: number }) {
           </button>
         </p>
       )}
-      <div hidden={waiting || error} className="canvas" ref={zone} style={{ width: zoom + '%' }} />
+      <div
+        hidden={waiting || error}
+        className="canvas"
+        ref={zone}
+        style={{ width: fit ? '100%' : zoom + '%' }}
+        role={expand && !expanded ? 'button' : 'img'}
+        aria-label={expand && !expanded ? 'Open page full screen' : 'Document page'}
+        tabIndex={expand && !expanded ? 0 : undefined}
+        onClick={expanded ? undefined : expand}
+        onKeyDown={
+          expand && !expanded
+            ? (event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  expand()
+                }
+              }
+            : undefined
+        }
+      />
     </div>
   )
 }
@@ -126,6 +157,13 @@ export function RecordDialog({
   viewExisting,
 }: Props) {
   const [saved, setSaved] = useState(doc)
+  const [expanded, setExpanded] = useState(mode === 'preview')
+  const toggle = useRef<HTMLButtonElement>(null)
+  const wasExpanded = useRef(expanded)
+  useEffect(() => {
+    if (wasExpanded.current !== expanded) toggle.current?.focus({ preventScroll: true })
+    wasExpanded.current = expanded
+  }, [expanded])
   const [d, setD] = useState<Details>(
     () =>
       doc ||
@@ -569,33 +607,40 @@ export function RecordDialog({
   )
   return (
     <Dialog
+      expanded={expanded}
       title={
-        saved
-          ? editing
-            ? 'Review details'
-            : 'Record details'
-          : mode === 'scan'
-            ? 'Scan document'
-            : 'Add record'
+        expanded
+          ? 'Full page preview'
+          : saved
+            ? editing
+              ? 'Review details'
+              : 'Record details'
+            : mode === 'scan'
+              ? 'Scan document'
+              : 'Add record'
       }
       wide={!cameraOpen && !pending && (files.length > 0 || !!saved)}
       lock={!!busy}
       close={() =>
-        cameraOpen
-          ? setCameraOpen(false)
-          : pending
-            ? cancelUpload()
-            : confirm
-              ? setConfirm('')
-              : changed || (!saved && files.length)
-                ? setConfirm('discard')
-                : close()
+        expanded
+          ? setExpanded(false)
+          : cameraOpen
+            ? setCameraOpen(false)
+            : pending
+              ? cancelUpload()
+              : confirm
+                ? setConfirm('')
+                : changed || (!saved && files.length)
+                  ? setConfirm('discard')
+                  : close()
       }
     >
-      <div className="filing-for">
-        Record for <b>{member ? member.name : 'Me'}</b>
-        {preset && !saved && d.doctor && <> · {d.doctor}</>}
-      </div>
+      {!expanded && (
+        <div className="filing-for">
+          Record for <b>{member ? member.name : 'Me'}</b>
+          {preset && !saved && d.doctor && <> · {d.doctor}</>}
+        </div>
+      )}
       <input
         type="file"
         hidden
@@ -786,55 +831,89 @@ export function RecordDialog({
       ) : (
         <div className="split">
           <section className="viewer">
-            <div className="tools">
-              <button
-                className="icon"
-                aria-label="Previous page"
-                disabled={!pos}
-                onClick={() => setPos(pos - 1)}
-              >
-                <ChevronLeft />
-              </button>
-              <span>{pages.length ? pos + 1 + ' / ' + pages.length : '—'}</span>
-              <button
-                className="icon"
-                aria-label="Next page"
-                disabled={pos >= pages.length - 1}
-                onClick={() => setPos(pos + 1)}
-              >
-                <ChevronRight />
-              </button>
-              <span className="grow" />
-              <button
-                className="icon"
-                aria-label="Zoom out"
-                disabled={zoom <= 50}
-                onClick={() => setZoom(zoom - 25)}
-              >
-                <Minus />
-              </button>
-              <span>{zoom}%</span>
-              <button
-                className="icon"
-                aria-label="Zoom in"
-                disabled={zoom >= 275}
-                onClick={() => setZoom(zoom + 25)}
-              >
-                <Plus />
-              </button>
-              {saved && (
-                <button
-                  className="icon"
-                  aria-label="Download original"
-                  disabled={!source && !page?.original}
-                  onClick={() => setConfirm('download')}
-                >
-                  <Download />
-                </button>
+            <div className={'tools' + (pages.length > 1 ? ' many-pages' : '')}>
+              {expanded && (
+                <>
+                  <button ref={toggle} className="return-details" onClick={() => setExpanded(false)}>
+                    <ArrowLeft />
+                    Record details
+                  </button>
+                  <span className="grow" />
+                </>
+              )}
+              {(!saved || pages.length > 1) && (
+                <>
+                  <button
+                    className="icon"
+                    aria-label="Previous page"
+                    disabled={!pos}
+                    onClick={() => setPos(pos - 1)}
+                  >
+                    <ChevronLeft />
+                  </button>
+                  <span aria-live="polite">{pages.length ? pos + 1 + ' / ' + pages.length : '—'}</span>
+                  <button
+                    className="icon"
+                    aria-label="Next page"
+                    disabled={pos >= pages.length - 1}
+                    onClick={() => setPos(pos + 1)}
+                  >
+                    <ChevronRight />
+                  </button>
+                </>
+              )}
+              {!expanded && (
+                <>
+                  {saved && (
+                    <button
+                      ref={toggle}
+                      className="expand-page"
+                      aria-label="Full screen"
+                      disabled={!page || !!busy}
+                      onClick={() => setExpanded(true)}
+                    >
+                      <Maximize2 />
+                      <span>Full screen</span>
+                    </button>
+                  )}
+                  <span className="grow" />
+                  <button
+                    className="icon"
+                    aria-label="Zoom out"
+                    disabled={zoom <= (saved ? 100 : 50)}
+                    onClick={() => setZoom(zoom - 25)}
+                  >
+                    <Minus />
+                  </button>
+                  <span className="zoom-value">{saved && zoom === 100 ? 'Fit' : zoom + '%'}</span>
+                  <button
+                    className="icon"
+                    aria-label="Zoom in"
+                    disabled={zoom >= 275}
+                    onClick={() => setZoom(zoom + 25)}
+                  >
+                    <Plus />
+                  </button>
+                  {saved && (
+                    <button
+                      className="icon"
+                      aria-label="Download original"
+                      disabled={!source && !page?.original}
+                      onClick={() => setConfirm('download')}
+                    >
+                      <Download />
+                    </button>
+                  )}
+                </>
               )}
             </div>
             {page ? (
-              <Preview page={page} zoom={zoom} />
+              <Preview
+                page={page}
+                zoom={zoom}
+                expanded={expanded}
+                expand={saved && !busy ? () => setExpanded(true) : undefined}
+              />
             ) : (
               <p className="pad">{loading ? 'Loading preview…' : 'No preview available'}</p>
             )}
@@ -899,7 +978,7 @@ export function RecordDialog({
               </div>
             )}
           </section>
-          <section className="side">
+          <section className="side" hidden={expanded}>
             {!editing && saved ? (
               <>
                 <div className="row">

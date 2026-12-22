@@ -14,12 +14,14 @@ export function Dialog({
   children,
   close,
   wide = false,
+  expanded = false,
   lock = false,
 }: {
   title: string
   children: ReactNode
   close: () => void
   wide?: boolean
+  expanded?: boolean
   lock?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -32,18 +34,20 @@ export function Dialog({
     <dialog
       ref={ref}
       aria-label={title}
-      className={wide ? 'wide' : ''}
+      className={expanded ? 'page-view' : wide ? 'wide' : ''}
       onCancel={(e) => {
         e.preventDefault()
         if (!lock) close()
       }}
     >
-      <header>
-        <h2>{title}</h2>
-        <button className="icon" disabled={lock} aria-label="Close" onClick={close}>
-          <X />
-        </button>
-      </header>
+      {!expanded && (
+        <header>
+          <h2>{title}</h2>
+          <button className="icon" disabled={lock} aria-label="Close" onClick={close}>
+            <X />
+          </button>
+        </header>
+      )}
       {children}
     </dialog>
   )

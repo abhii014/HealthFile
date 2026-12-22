@@ -527,6 +527,7 @@ try {
   await click('Close')
   assert.equal(row.doctor, 'Dr. Julia Smith')
   assert(original.length > 0)
+  row.kind = 'Prescription'
   row.files.push({ ...row.files[0], angle: 90 })
   await page.reload()
   await page.getByRole('button', { name: 'Home', exact: true }).waitFor()
@@ -544,7 +545,48 @@ try {
   await click('Scan')
   await click('Close')
   await click('Cloud sample')
-  await page.locator('canvas').waitFor()
+  const preview = page.getByRole('dialog', { name: 'Full page preview' })
+  const checkFullPage = async () => {
+    await preview.locator('canvas').waitFor()
+    const layout = await preview.evaluate((dialog) => {
+      const canvas = dialog.querySelector('canvas')
+      const box = canvas.getBoundingClientRect()
+      const bar = dialog.querySelector('.tools').getBoundingClientRect()
+      return {
+        fit: getComputedStyle(canvas).objectFit,
+        onePage: dialog.querySelectorAll('canvas').length === 1,
+        visible:
+          box.width > 0 &&
+          box.height > 0 &&
+          box.left >= 0 &&
+          box.top >= bar.bottom &&
+          box.bottom <= innerHeight &&
+          box.right <= innerWidth,
+        fillsScreen:
+          Math.abs(box.width - innerWidth) < 2 && Math.abs(box.height + bar.height - innerHeight) < 2,
+        noScroll: [dialog, canvas.closest('.viewport')].every(
+          (el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth,
+        ),
+      }
+    })
+    assert.deepEqual(layout, {
+      fit: 'contain',
+      onePage: true,
+      visible: true,
+      fillsScreen: true,
+      noScroll: true,
+    })
+  }
+  for (const [width, height] of [
+    [320, 568],
+    [390, 844],
+    [844, 390],
+    [1280, 800],
+    [390, 844],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await checkFullPage()
+  }
   assert.deepEqual(downloads, ['0'])
   await click('Next page')
   await page.waitForFunction(() => {
@@ -552,6 +594,25 @@ try {
     return c && c.width > c.height
   })
   assert.deepEqual(downloads, ['0', '1'])
+  await checkFullPage()
+  await back()
+  const details = page.getByRole('dialog', { name: 'Record details' })
+  await details.locator('canvas').waitFor()
+  assert(
+    await details
+      .locator('.viewport')
+      .evaluate((el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth),
+  )
+  await click('Open page full screen')
+  await checkFullPage()
+  assert(await preview.getByRole('button', { name: 'Next page' }).isDisabled())
+  await click('Record details')
+  await click('Full screen')
+  await checkFullPage()
+  await page.keyboard.press('Escape')
+  await details.waitFor()
+  assert.deepEqual(downloads, ['0', '1'])
+  console.log('Passed full-page fit, rotation, multi-page viewing, tap, Back and Escape.')
   console.log('Passed loading saved photos only when opened.')
   await click('Delete record')
   await click('Delete permanently')
@@ -644,6 +705,10 @@ try {
   await click('Clear search')
   await click('View record')
   await page.getByRole('dialog').getByText('After breakfast').waitFor()
+  await click('Full screen')
+  await checkFullPage()
+  assert.equal(await preview.getByRole('button', { name: 'Next page' }).count(), 0)
+  await click('Record details')
   await click('Close')
   await profile.selectOption('')
   await page.getByText('No saved medicines yet').waitFor()
