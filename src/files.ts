@@ -1,4 +1,5 @@
 import { extract } from './extract.mjs'
+import { suggestMasks, type Box } from './masks'
 import { api, kinds } from './api'
 import { cleanEntries, type Entry } from './entries'
 const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory
@@ -184,13 +185,65 @@ export type Reading = {
   doctors: Doctor[]
 }
 
-export async function readWithGroq(page: Page, signal: AbortSignal): Promise<Reading> {
-  // Render just the requested page, respecting rotation and dropping source metadata.
+async function localWorker() {
+  const { createWorker } = await import('tesseract.js')
+  return createWorker('eng', 1, {
+    workerPath: '/ocr/worker.min.js',
+    corePath: '/ocr',
+    langPath: '/ocr',
+    workerBlobURL: false,
+    cacheMethod: 'none',
+    errorHandler: () => {},
+  })
+}
+
+export async function findMasks(canvas: HTMLCanvasElement, signal: AbortSignal) {
+  const worker = await localWorker()
+  const stop = () => {
+    void worker.terminate()
+  }
+  signal.addEventListener('abort', stop)
+  try {
+    signal.throwIfAborted()
+    const { PSM } = await import('tesseract.js')
+    await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT })
+    signal.throwIfAborted()
+    const { data } = await worker.recognize(canvas, {}, { blocks: true, text: false })
+    signal.throwIfAborted()
+    const words =
+      data.blocks?.flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words))) ?? []
+    return suggestMasks(words, canvas.width, canvas.height)
+  } finally {
+    signal.removeEventListener('abort', stop)
+    if (!signal.aborted) stop()
+  }
+}
+
+// Flatten the reviewed pixels into a separate JPEG. Never send the source blob,
+// extracted text, editable overlays or an unmasked fallback if encoding fails.
+export async function reviewedImage(source: HTMLCanvasElement, masks: Box[]) {
   const canvas = document.createElement('canvas')
   let image: Blob | null
   try {
-    await page.draw(canvas, compactMode ? 1700 : 2000)
-    signal.throwIfAborted()
+    if (!source.width || !source.height) throw Error('scan_image')
+    canvas.width = source.width
+    canvas.height = source.height
+    const ctx = canvas.getContext('2d', { alpha: false })
+    if (!ctx) throw Error('scan_image')
+    ctx.drawImage(source, 0, 0)
+    ctx.fillStyle = '#000'
+    for (const b of masks) {
+      if (!(
+        b.x1 > b.x0 &&
+        b.y1 > b.y0 &&
+        b.x0 >= 0 &&
+        b.y0 >= 0 &&
+        b.x1 <= canvas.width &&
+        b.y1 <= canvas.height
+      ))
+        throw Error('invalid_mask')
+      ctx.fillRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0)
+    }
     const jpeg = (quality: number) =>
       new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', quality))
     image = await jpeg(0.92)
@@ -200,6 +253,10 @@ export async function readWithGroq(page: Page, signal: AbortSignal): Promise<Rea
   } finally {
     canvas.width = canvas.height = 0
   }
+  return image
+}
+
+export async function readWithGroq(image: Blob, signal: AbortSignal): Promise<Reading> {
   signal.throwIfAborted()
   const reading = (await api('scan-document', 'POST', {
     image,
@@ -244,15 +301,7 @@ export async function scan(pages: Page[], status: (s: string) => void, signal: A
           await page.draw(canvas, compactMode ? 1500 : 2000)
           signal.throwIfAborted()
           if (!worker) {
-            const { createWorker } = await import('tesseract.js')
-            worker = await createWorker('eng', 1, {
-              workerPath: '/ocr/worker.min.js',
-              corePath: '/ocr',
-              langPath: '/ocr',
-              workerBlobURL: false,
-              cacheMethod: 'none',
-              errorHandler: () => {},
-            })
+            worker = await localWorker()
           }
           signal.throwIfAborted()
           text = (await worker.recognize(canvas)).data.text

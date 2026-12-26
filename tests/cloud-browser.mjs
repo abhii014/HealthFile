@@ -70,6 +70,7 @@ const user = {
 const errors = []
 let member = null
 let scans = 0
+let sentImage
 let infoRequests = 0
 let uploads = 0
 const attachments = new Map()
@@ -188,6 +189,7 @@ await page.route(cloud.url + '/**', async (route) => {
   }
   if (path === '/functions/v1/scan-document') {
     scans++
+    sentImage = req.postDataBuffer()
     if (scans === 2)
       return route.fulfill({
         status: 429,
@@ -494,7 +496,26 @@ try {
   await click('Retake')
   await click('Capture page')
   await click('Use photo')
-  await page.locator('canvas').waitFor()
+  const privacy = page.getByRole('dialog', { name: 'Hide personal details' })
+  await privacy.locator('canvas').waitFor()
+  await back()
+  await page.getByRole('button', { name: 'Save now' }).waitFor()
+  // Simulate a phone that cannot start OCR. Never fall back to an automatic cloud scan.
+  await page.evaluate(() => {
+    window.originalWorker = window.Worker
+    window.Worker = class {
+      constructor() {
+        throw Error('No worker available')
+      }
+    }
+  })
+  await click('Review page 1 for Groq')
+  await page.getByText(/Automatic check unavailable/).waitFor()
+  await page.evaluate(() => {
+    window.Worker = window.originalWorker
+  })
+  await click('Continue without AI')
+  await page.getByRole('button', { name: 'Save now' }).waitFor()
   assert(
     await page.evaluate(
       () => window.testStreams.length === 2 && window.testStreams.every((s) => !s.active),
@@ -578,7 +599,15 @@ try {
   await click('Home')
   await click('Scan')
   await click('Close')
-  await click('Cloud sample')
+  const openSample = async () => {
+    await click('Cloud sample')
+    const record = page.getByRole('dialog', { name: 'Record details' })
+    await record.getByRole('heading', { name: 'Cloud sample' }).waitFor()
+    await record.locator('canvas').waitFor()
+    await page.screenshot({ path: 'test-results/record-details.png' })
+    await record.getByRole('button', { name: 'Open page full screen' }).click()
+  }
+  await openSample()
   const preview = page.getByRole('dialog', { name: 'Full page preview' })
   const checkFullPage = async () => {
     await preview.locator('canvas').waitFor()
@@ -731,7 +760,7 @@ try {
   assert.equal(attachments.size, 3)
   await click('Close')
   await page.reload()
-  await click('Cloud sample')
+  await openSample()
   await checkFullPage()
   for (let i = 2; i <= 4; i++) {
     await click('Next page')
@@ -776,7 +805,7 @@ try {
   assert.match(newKey, /^[0-9a-f-]{36}$/)
   await click('Close')
   await page.reload()
-  await click('Cloud sample')
+  await openSample()
   await checkFullPage()
   await click('Record details')
   for (const n of [3, 2, 1]) {
@@ -811,7 +840,51 @@ try {
   assert.equal(await optIn.isChecked(), false)
   await optIn.check()
   await click('Try a sample scan')
+  await privacy.getByRole('button', { name: 'Remove box 1' }).waitFor({ timeout: 32000 })
+  assert.equal(scans, 0)
+  assert.equal(await privacy.locator('.mask-cover').count(), 1)
+  await page.screenshot({ path: 'test-results/privacy-suggestions.png' })
+  await page.setViewportSize({ width: 320, height: 640 })
+  assert(await privacy.evaluate((el) => el.scrollWidth <= el.clientWidth))
+  await click('Enlarge page')
+  await click('Fit width')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await click('Remove box 1')
+  await click('Preview AI copy')
+  assert(await page.getByRole('button', { name: 'Send to Groq' }).isDisabled())
+  await click('Edit boxes')
+  await click('Undo')
+  await click('Draw box')
+  const canvasBounds = await privacy.locator('canvas').boundingBox()
+  await page.mouse.move(canvasBounds.x + 12, canvasBounds.y + 12)
+  await page.mouse.down()
+  await page.mouse.move(canvasBounds.x + 60, canvasBounds.y + 30)
+  await page.mouse.up()
+  assert.equal(await privacy.locator('.mask-cover').count(), 2)
+  await click('Undo')
+  await click('Preview AI copy')
+  await click('Edit boxes')
+  assert.equal(scans, 0)
+  await click('Preview AI copy')
+  const outgoing = page.getByAltText('Exact page prepared for Groq')
+  const previewBytes = await outgoing.evaluate(async (img) => {
+    await img.decode()
+    const c = document.createElement('canvas')
+    c.width = img.naturalWidth
+    c.height = img.naturalHeight
+    const ctx = c.getContext('2d')
+    ctx.drawImage(img, 0, 0)
+    // Blank spaces between characters must also be black, unlike the original.
+    for (let x = 90; x < 410; x += 5)
+      if (ctx.getImageData(x, 660, 1, 1).data[0] > 20) throw Error('Patient name not fully covered')
+    if (ctx.getImageData(95, 320, 1, 1).data[0] < 220) throw Error('Doctor row covered')
+    return Array.from(new Uint8Array(await (await fetch(img.src)).arrayBuffer()))
+  })
+  assert.equal(scans, 0)
+  await click('Send to Groq')
   await page.getByText('Which doctor did you see?').waitFor()
+  assert.deepEqual(sentImage, Buffer.from(previewBytes))
+  console.log('Passed on-device detection, editing, cancellation and exact reviewed JPEG upload.')
   assert.equal(scans, 1)
   assert.equal(await page.getByLabel('Doctor', { exact: true }).inputValue(), '')
   assert.equal(await page.getByLabel('Document date').inputValue(), '')
@@ -834,7 +907,10 @@ try {
   await click('Confirm medicine')
   await page.getByRole('button', { name: 'Confirm result' }).first().click()
   await page.screenshot({ path: 'test-results/ai-review.png' })
-  await click('Scan page 1 with Groq')
+  await click('Review page 1 for Groq')
+  await privacy.getByRole('button', { name: 'Preview AI copy' }).click({ timeout: 32000 })
+  assert.equal(scans, 1)
+  await click('Send to Groq')
   await page.getByText(/Groq scan limit reached.*save memory/).waitFor()
   await click('Read text')
   await page.getByRole('button', { name: 'Accept Document date' }).waitFor({ timeout: 30000 })

@@ -35,6 +35,7 @@ import {
   type Source,
 } from './files'
 import { CameraView } from './Camera'
+import { PrivacyReview } from './PrivacyReview'
 import { usePageGestures } from './gestures'
 import { printedDate } from './extract.mjs'
 import type { Member } from './api'
@@ -49,7 +50,7 @@ type Props = {
   doc?: Doc
   preset?: DoctorEntry
   member?: Member
-  mode: 'view' | 'preview' | 'edit' | 'add' | 'scan'
+  mode: 'view' | 'edit' | 'add' | 'scan'
   close: () => void
   change: (d: Doc) => void
   remove: (d: Doc) => void
@@ -170,7 +171,8 @@ export function RecordDialog({
   const [doc, setDoc] = useState(initialDoc)
   const [saved, setSaved] = useState(doc)
   const displayed = useRef(initialDoc?.files)
-  const [expanded, setExpanded] = useState(mode === 'preview')
+  const [expanded, setExpanded] = useState(false)
+  const [reviewPage, setReviewPage] = useState<Page>()
   const previewToggle = useRef<HTMLButtonElement>(null)
   const wasExpanded = useRef(expanded)
   useEffect(() => {
@@ -441,7 +443,8 @@ export function RecordDialog({
   useEffect(() => {
     if (autoRead && pages.length) {
       setAutoRead(null)
-      void read(autoRead === 'ai')
+      if (autoRead === 'ai') setReviewPage(pages[0])
+      else void read()
     }
   }, [autoRead, pages])
   function sample() {
@@ -505,7 +508,7 @@ export function RecordDialog({
     setFiles(next)
     setPos(Math.max(0, i))
   }
-  function choose(list: FileList | Blob[] | null) {
+  function choose(list: FileList | Blob[] | null, camera = false) {
     if (!list?.length) return
     const next = files.concat(Array.from<Blob>(list).map((blob) => ({ blob, angle: 0 })))
     if (next.some((f) => !f.blob.size))
@@ -520,7 +523,7 @@ export function RecordDialog({
       return setError('Use one PDF or a group of photos per record.')
     if (next.length > 10 || next.reduce((total, f) => total + f.blob.size, 0) > 15 * 1024 * 1024)
       return setError('Select up to 10 photos or one PDF, up to 15 MB total.')
-    void checkUpload(next, cloudMode && !files.length && useAI ? 'ai' : null)
+    void checkUpload(next, cloudMode && !files.length && (camera || useAI) ? 'ai' : null)
   }
   function cancelUpload() {
     checking.current?.abort()
@@ -576,7 +579,8 @@ export function RecordDialog({
     setD((old) => ({ ...old, [key]: value }))
     setHints((h) => h.filter((s) => s.key !== key))
   }
-  async function read(ai = false) {
+  async function read(image?: Blob) {
+    const ai = !!image
     resetScan()
     const ctrl = new AbortController()
     controller.current = ctrl
@@ -586,7 +590,7 @@ export function RecordDialog({
       if (ai && cloudMode && page) {
         setScanning('Reading page ' + (pos + 1) + ' with Groq…')
         try {
-          const result = await readWithGroq(page, ctrl.signal)
+          const result = await readWithGroq(image, ctrl.signal)
           if (ctrl.signal.aborted) return
           const date = printedDate(result.date)
           const fields = { clinic: result.clinic, address: result.address, kind: result.kind, date }
@@ -733,14 +737,26 @@ export function RecordDialog({
       setBusy('')
     }
   }
+  if (reviewPage && page === reviewPage && cloudMode) {
+    return (
+      <PrivacyReview
+        page={reviewPage}
+        number={pos + 1}
+        close={() => setReviewPage(undefined)}
+        send={(image) => {
+          setReviewPage(undefined)
+          void read(image)
+        }}
+      />
+    )
+  }
   const aiScan = cloudMode && (
     <div className="ai-scan">
-      <button className="secondary block" disabled={!page || !!busy} onClick={() => read(true)}>
-        <Sparkles /> Scan page {pos + 1} with Groq
+      <button className="secondary block" disabled={!page || !!busy} onClick={() => setReviewPage(page)}>
+        <Sparkles /> Review page {pos + 1} for Groq
       </button>
       <small>
-        Sends this entire page to Groq AI to read filing details, printed medicines and lab results. Use
-        fictional documents only.
+        Check suggested boxes on your device before sending a copy to Groq. Use fictional records only.
       </small>
     </div>
   )
@@ -831,7 +847,7 @@ export function RecordDialog({
           accept={(blob) => {
             setCameraOpen(false)
             if (adding) choosePhotos([blob])
-            else choose([blob])
+            else choose([blob], true)
           }}
         />
       ) : adding && saved ? (
@@ -961,7 +977,9 @@ export function RecordDialog({
                 <p>Some files could not be checked. You can still continue.</p>
               )}
               {pending.scan === 'ai' && (
-                <small>Continuing sends the first page to Groq for the scan you selected.</small>
+                <small>
+                  Continue to review the first page on this device. No image goes to Groq yet.
+                </small>
               )}
               <button
                 className="secondary block"
@@ -1044,8 +1062,8 @@ export function RecordDialog({
               <span>
                 Auto-fill with Groq AI
                 <small>
-                  Sends the entire first page to Groq for filing details, printed medicines and lab
-                  results. Use fictional records only.
+                  Review the first page and hide personal details before sending it. Camera photos open
+                  the privacy check automatically. Nothing goes to Groq without your approval.
                 </small>
               </span>
             </label>
@@ -1177,7 +1195,7 @@ export function RecordDialog({
                 </>
               )}
             </div>
-            {page ? (
+            {page && autoRead !== 'ai' ? (
               <Preview
                 key={pos}
                 page={page}

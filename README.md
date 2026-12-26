@@ -75,9 +75,13 @@ Existing records stay under **Me**. Cloud deployments require the family profile
 
 ## Test Groq scanning
 
-Use a fictional document. Sign in to the hosted trial, select **Scan document**, check **Auto-fill with Groq AI** and select **Try a sample scan**. Verify Garden Family Clinic, the address and date, choose the doctor, then select **Save details**. You can also opt in before choosing a PDF or photos. Only page one is sent automatically and this choice resets for every new document.
+Open a saved record to see its details first. Tap the page or **Full screen** to inspect the photo, pinch to zoom and swipe between pages.
 
-- **Scan page … with Groq** sends one entire rendered page through the signed-in Supabase function to Groq, even before saving. It does not redact text on the page. Selecting **Stop** cannot recall an image already sent.
+Use fictional documents only. The first in-app camera capture starts an on-device privacy check. For files or the sample, select **Auto-fill with Groq AI** first. You can also choose **Review page … for Groq** on a selected page. No page goes to Groq automatically.
+
+On-device English text recognition suggests black boxes based on printed patient labels, IDs, phone numbers and email patterns. It can miss handwriting, unlabeled names, other scripts, barcodes or misread text. Tap a box to remove it, draw over missed details and review the copy. If detection fails, add boxes manually or continue without AI. The original is unchanged when saved to Supabase.
+
+- **Preview AI copy** shows the flattened JPEG. Only **Send to Groq** sends that copy through the Supabase function, including any information still visible. An unmasked page requires an extra opt-in. This is not guaranteed anonymization. Selecting **Stop** cannot recall a sent image.
 - Check every suggested value. Review ambiguous dates manually. Registration, qualifications and phone details help identify doctors during review. Only the selected name goes into the Doctor field. A scan never saves a record by itself.
 - **Read text** uses the local OCR worker or selectable PDF text. This is also the fallback for a failed AI request. The separate SQLite demo uses only local recognition.
 - The function uses the shared Groq quota, with a five-second cooldown per account per active worker. This is a trial safeguard, not a durable usage cap. Review [Groq data controls](https://console.groq.com/docs/your-data) and enforce usage budgets before any wider rollout.

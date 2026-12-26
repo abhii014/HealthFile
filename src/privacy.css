@@ -1,0 +1,137 @@
+.privacy-review {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(92dvh - 76px);
+  min-height: min(430px, 90dvh);
+  padding: 0 16px;
+}
+.mask-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 0 2px;
+}
+.mask-info svg {
+  color: var(--blue);
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.mask-info p {
+  font-size: 13px;
+  line-height: 1.4;
+  margin-top: 3px;
+  color: var(--text);
+}
+.mask-tools,
+.mask-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mask-tools button {
+  font-size: 13px;
+  min-height: 40px;
+  padding: 0 8px;
+  color: var(--blue);
+  gap: 6px;
+  border-radius: 9px;
+}
+.mask-tools button[aria-pressed='true'] {
+  color: #fff;
+  background: var(--blue);
+}
+.mask-zoom {
+  margin-left: auto;
+}
+.mask-source,
+.mask-paper {
+  overflow: auto;
+  min-height: 155px;
+  flex: 1 1 auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f1f5fc;
+}
+.mask-layer {
+  position: relative;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.mask-layer.drawing {
+  touch-action: none;
+  cursor: crosshair;
+}
+.mask-layer canvas,
+.mask-paper img {
+  display: block;
+  width: 100%;
+  max-width: none;
+}
+.mask-layer .mask-cover {
+  position: absolute;
+  background: #000;
+  opacity: 1;
+  min-height: 0;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  border-radius: 0;
+}
+.mask-layer.drawing .mask-cover,
+.mask-cover.draft {
+  pointer-events: none;
+}
+.mask-cover.draft {
+  outline: 2px solid var(--blue);
+}
+.privacy-review > small {
+  color: var(--text);
+  padding: 6px 0 0;
+}
+.mask-footer {
+  padding: 8px 0 2px;
+  display: grid;
+  flex: none;
+}
+.mask-footer small {
+  line-height: 1.4;
+  margin-bottom: 10px;
+}
+.mask-actions button {
+  padding: 0 9px;
+  flex: 1 0 auto;
+  font-size: 13px;
+}
+.unmasked-choice {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 10px;
+  min-height: 38px;
+}
+.unmasked-choice input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--blue);
+}
+@media (max-height: 570px) {
+  .privacy-review {
+    max-height: none;
+  }
+  .mask-source,
+  .mask-paper {
+    max-height: 60dvh;
+  }
+}
+@media (max-width: 380px) {
+  .privacy-review {
+    padding: 0 10px;
+  }
+  .mask-tools button {
+    padding: 0 5px;
+  }
+}

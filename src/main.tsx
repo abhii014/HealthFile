@@ -67,7 +67,6 @@ type Panel =
   | 'add'
   | 'scan'
   | 'view'
-  | 'preview'
   | 'edit'
   | 'delete'
   | 'erase'
@@ -883,10 +882,7 @@ function App() {
                     <div className="docname">
                       <TypeIcon kind={d.kind} />
                       <div>
-                        <button
-                          className="record-link"
-                          onClick={() => open(d.kind === 'Prescription' ? 'preview' : 'view', d)}
-                        >
+                        <button className="record-link" onClick={() => open('view', d)}>
                           {titleOf(d)}
                         </button>
                         <small>
@@ -1024,10 +1020,10 @@ function App() {
           }}
         />
       )}
-      {['add', 'scan', 'view', 'preview', 'edit'].includes(panel) && (
+      {['add', 'scan', 'view', 'edit'].includes(panel) && (
         <RecordDialog
           key={selected?.id || 'new'}
-          mode={panel as 'add' | 'scan' | 'view' | 'preview' | 'edit'}
+          mode={panel as 'add' | 'scan' | 'view' | 'edit'}
           doc={selected}
           preset={preset}
           records={rows}
