@@ -1,4 +1,4 @@
-name: Android trial
+name: Released APK sign-in check
 on:
   workflow_dispatch:
 permissions:
@@ -8,9 +8,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        with:
-          persist-credentials: false
       - name: Start a fresh Android 14 emulator
         run: |
           set -eu
@@ -48,36 +45,90 @@ jobs:
             if adb devices | grep -q 'emulator-5554'; then break; fi
             sleep 2
           done
-      - name: Build HealthFile
+      - name: Check the signed release and the production app link
         run: |
           set -eu
-          export JAVA_HOME="$JAVA_HOME_17_X64"
-          curl -fsSL --retry 2 https://services.gradle.org/distributions/gradle-8.13-bin.zip -o "$RUNNER_TEMP/gradle.zip"
-          echo "20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78  $RUNNER_TEMP/gradle.zip" | sha256sum -c
-          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
-          "$RUNNER_TEMP/gradle-8.13/bin/gradle" -p android --no-daemon assembleRelease
-      - name: Sign and verify private trial
+          curl -fsSL --retry 2 'https://github.com/abhii014/HealthFile/releases/download/android-v0.1.1-trial/HealthFile-trial.apk' -o trial.apk
+          echo '5b100e77142cc6b83c72e3071a48d7110680d78ac1c2e9bfc7caea5773dccbde  trial.apk' | sha256sum -c
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs trial.apk > cert.txt
+          curl -fsS --retry 2 'https://gethealthfile.vercel.app/.well-known/assetlinks.json' -o links.json
+          python3 - <<'PY'
+          import json,re
+          fingerprint=re.search(r'certificate SHA-256 digest: ([0-9a-f]+)',open('cert.txt').read())[1]
+          assert any(link['target'].get('package_name')=='app.vercel.gethealthfile.trial' and 'delegate_permission/common.handle_all_urls' in link['relation'] and fingerprint in [d.replace(':','').lower() for d in link['target']['sha256_cert_fingerprints']] for link in json.load(open('links.json')))
+          print('PASS: release signer matches the live Android app link')
+          PY
+      - name: Open HealthFile and check Google sign-in without entering credentials
         run: |
           set -eu
-          tools="$ANDROID_HOME/build-tools/35.0.0"
-          mkdir trial
-          export TRIAL_PASSWORD="$(openssl rand -hex 24)"
-          keytool -genkeypair -keystore "$RUNNER_TEMP/trial.p12" -alias trial -storepass:env TRIAL_PASSWORD -keypass:env TRIAL_PASSWORD -keyalg RSA -keysize 3072 -validity 730 -dname "CN=HealthFile Trial"
-          apk=trial/HealthFile-trial.apk
-          "$tools/apksigner" sign --ks "$RUNNER_TEMP/trial.p12" --ks-pass env:TRIAL_PASSWORD --out "$apk" android/app/build/outputs/apk/release/app-release-unsigned.apk
-          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/check"
-          "$tools/aapt" dump badging "$apk" | grep -E '^(package:|sdkVersion|targetSdkVersion|launchable-activity)'
-          grep 'certificate SHA-256 digest:' "$RUNNER_TEMP/check" | head -1 | awk '{print $NF}' > trial/certificate.txt
-          (cd trial && sha256sum HealthFile-trial.apk > SHA256SUMS)
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: HealthFile-Android
-          path: |
-            trial/HealthFile-trial.apk
-            trial/certificate.txt
-            trial/SHA256SUMS
-          if-no-files-found: error
-          retention-days: 7
-          compression-level: 0
-      - name: Install and open the signed APK
-        run: bash android/launch-test.sh trial/HealthFile-trial.apk
+          export ANDROID_SERIAL=emulator-5554
+          timeout 160 adb wait-for-device
+          timeout 150 adb shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 2; done'
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb install trial.apk
+          adb shell dumpsys package com.android.chrome | grep -m1 versionName || true
+          adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n app.vercel.gethealthfile.trial/.MainActivity
+          python3 -u - <<'PY'
+          import re, time, subprocess as sp, xml.etree.ElementTree as ET, json, urllib.request, urllib.parse
+          def adb(*a):
+              return sp.check_output(['adb',*a],timeout=15).decode(errors='replace')
+          def launch():
+              adb('shell','am','start','-W','-a','android.intent.action.MAIN','-c','android.intent.category.LAUNCHER','-f','0x10200000','-n','app.vercel.gethealthfile.trial/.MainActivity')
+          def tap(n):
+              x,y,X,Y=map(int,re.findall(r'\d+',n.get('bounds')))
+              adb('shell','input','tap',str((x+X)//2),str((y+Y)//2))
+          def pages():
+              try:
+                  adb('forward','tcp:9222','localabstract:chrome_devtools_remote')
+                  with urllib.request.urlopen('http://127.0.0.1:9222/json/list', timeout=2) as resp:
+                      return [urllib.parse.urlparse(t.get('url','')).hostname for t in json.load(resp) if t.get('type')=='page']
+              except Exception:
+                  return []
+          clicked=False
+          relaunch=False
+          deadline=time.time()+160
+          while time.time()<deadline:
+              time.sleep(2)
+              try:
+                  xml=adb('exec-out','uiautomator','dump','/dev/tty')
+                  nodes=list(ET.fromstring(xml[xml.index('<?xml'):xml.index('</hierarchy>')+12]).iter('node'))
+              except Exception:
+                  print('Waiting for Android UI')
+                  continue
+              labels=[(n,(n.get('text') or n.get('content-desc') or '').strip()) for n in nodes]
+              txt=' '.join(v for n,v in labels).lower()
+              hosts=pages()
+              google='accounts.google.com' in hosts or any(v.startswith('accounts.google.com') for n,v in labels)
+              home='gethealthfile.vercel.app' in hosts or 'gethealthfile.vercel.app' in txt
+              print('Screen:',len(nodes),'nodes; HealthFile origin:',home,'Google origin:',google)
+              if any(s in txt for s in ['access blocked','redirect_uri_mismatch','invalid_client','disallowed_useragent','authorization error','couldn’t sign you in','this site can’t be reached','could not start google','your connection is not private']):
+                  raise SystemExit('Google login or connectivity error on device')
+              if clicked and google and any(s in txt for s in ['email or phone','choose an account','use another account','sign in with google','forgot email?']):
+                  print('PASS: Google account entry screen reached from released APK. Stopping before credentials.')
+                  break
+              if clicked:
+                  continue
+              buttons=[n for n,v in labels if v.lower()=='continue with google' and n.get('enabled')=='true']
+              if buttons and ('healthfile' in txt or home):
+                  print('PASS: HealthFile login form loaded. Tapping Google.')
+                  tap(buttons[0])
+                  clicked=True
+                  continue
+              if 'healthfile' in txt and 'password' in txt:
+                  adb('shell','input','swipe','360','980','360','490','450')
+                  continue
+              first=[(n,v) for n,v in labels if v.lower() in ('use without an account','accept & continue','no thanks','skip','not now','continue without an account','continue without signing in','don’t allow',"don't allow","got it") and n.get('package') in ('com.android.chrome','com.google.android.permissioncontroller','com.android.permissioncontroller')]
+              if first:
+                  print('Fresh browser setup:',first[0][1])
+                  tap(first[0][0])
+                  continue
+              if not relaunch and ('search or type web address' in txt or 'search or type url' in txt or 'new tab' in txt):
+                  print('Opening HealthFile again after Chrome onboarding')
+                  launch()
+                  relaunch=True
+                  continue
+              print('Browser UI controls:',[n.get('resource-id').split('/')[-1] for n in nodes if n.get('resource-id','').startswith('com.android.chrome:id/')][-12:])
+          else:
+              raise SystemExit('Google screen not confirmed. Tapped Google: '+str(clicked))
+          PY
