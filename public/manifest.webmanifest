@@ -10,7 +10,7 @@
   "theme_color": "#ffffff",
   "icons": [
     {
-      "src": "/mark.svg",
+      "src": "/mark.svg?v=hf-fold",
       "type": "image/svg+xml",
       "sizes": "any",
       "purpose": "any"

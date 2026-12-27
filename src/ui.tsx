@@ -4,7 +4,7 @@ import { kinds } from './api'
 export function Logo() {
   return (
     <div className="brand">
-      <img src="/mark.svg" width="38" height="38" alt="" />
+      <img src="/mark.svg?v=hf-fold" width="38" height="38" alt="" />
       HealthFile
     </div>
   )

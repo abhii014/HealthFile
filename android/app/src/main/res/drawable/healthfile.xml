@@ -1,10 +1,8 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp" android:viewportWidth="63" android:viewportHeight="63">
-    <!-- The 44-unit web mark, centered at 48dp. The pulse is transparent so it also works when tinted. -->
-    <group android:translateX="9.5" android:translateY="9.5">
-        <path android:fillColor="#FFFFFF"
-            android:pathData="M8,20.85V17Q8,16 9,16H16V9Q16,8 17,8H27Q28,8 28,9V16H35Q36,16 36,17V20.85H26.5Q25.85,20.85 25.51,21.41L23.78,24.3L21.09,16.62C20.76,15.68 19.52,15.57 19.01,16.41L16.35,20.85Z" />
-        <path android:fillColor="#FFFFFF"
-            android:pathData="M8,23.15H17Q17.65,23.15 17.99,22.59L19.72,19.7L22.41,27.38C22.74,28.32 23.98,28.43 24.49,27.59L27.15,23.15H36V27Q36,28 35,28H28V35Q28,36 27,36H17Q16,36 16,35V28H9Q8,28 8,27Z" />
+    android:width="108dp" android:height="108dp" android:viewportWidth="141" android:viewportHeight="141">
+    <!-- Center the same 100-unit HF Fold mark used on the web inside Android's adaptive icon. -->
+    <group android:translateX="20.5" android:translateY="20.5">
+        <path android:fillColor="#FFFFFF" android:pathData="M20 32Q20 24 28 24H33V44H46V32Q46 24 54 24H67V36H59V44H76V48Q76 56 68 56H59V68Q59 76 51 76H46V56H33V68Q33 76 25 76H20Z" />
+        <path android:fillColor="#A4EFC7" android:pathData="M70 23L83 36H75Q70 36 70 31Z" />
     </group>
 </vector>
