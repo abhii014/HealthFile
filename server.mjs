@@ -93,7 +93,12 @@ export function app(database, cloud = null) {
   if (!get("SELECT 1 FROM pragma_table_info('records') WHERE name='member_id'"))
     db.exec('ALTER TABLE records ADD COLUMN member_id TEXT REFERENCES members(id)')
   db.exec('CREATE INDEX IF NOT EXISTS records_member ON records(owner,member_id)')
+  if (!get("SELECT 1 FROM pragma_table_info('records') WHERE name='trashed_at'"))
+    db.exec('ALTER TABLE records ADD COLUMN trashed_at TEXT')
+  const clearBin = () =>
+    run('DELETE FROM records WHERE trashed_at<=?', new Date(Date.now() - 30 * 86400000).toISOString())
   function clearExpired() {
+    clearBin()
     run('DELETE FROM sessions WHERE expires<=?', Date.now())
     run(
       'DELETE FROM users WHERE email IS NULL AND NOT EXISTS (SELECT 1 FROM sessions WHERE owner=users.id)',
@@ -125,7 +130,8 @@ export function app(database, cloud = null) {
   }
   const record = (id, user) =>
     parseRecord(
-      get('SELECT * FROM records WHERE id=? AND owner=?', id, user) || fail('Record unavailable.', 404),
+      get('SELECT * FROM records WHERE id=? AND owner=? AND trashed_at IS NULL', id, user) ||
+        fail('Record unavailable.', 404),
     )
   const server = createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -185,7 +191,7 @@ export function app(database, cloud = null) {
             .prepare('SELECT id,name,relationship FROM members WHERE owner=? ORDER BY name')
             .all(u.id),
           records: db
-            .prepare('SELECT * FROM records WHERE owner=? ORDER BY created DESC')
+            .prepare('SELECT * FROM records WHERE owner=? AND trashed_at IS NULL ORDER BY created DESC')
             .all(u.id)
             .map(parseRecord),
         }
@@ -243,6 +249,36 @@ export function app(database, cloud = null) {
       if (!user || user.id !== req.headers['x-profile'])
         fail('Your profile changed. Please sign in again.', 401)
       const uid = user.id
+      if (path === '/api/bin' && method === 'GET') {
+        clearBin()
+        return send(
+          db
+            .prepare(
+              'SELECT id, member_id, trashed_at, details FROM records WHERE owner=? AND trashed_at IS NOT NULL ORDER BY trashed_at DESC',
+            )
+            .all(uid)
+            .map(({ details, ...info }) => {
+              const { title, doctor, clinic, kind } = JSON.parse(details)
+              return { ...info, title, doctor, clinic, kind }
+            }),
+        )
+      }
+      const bin = path.match(/^\/api\/bin\/([a-f0-9-]{36})$/)
+      if (bin && (method === 'POST' || method === 'DELETE')) {
+        const { trashed_at } = await json(req)
+        clearBin()
+        if (
+          !trashed_at ||
+          !get('SELECT id FROM records WHERE owner=? AND id=? AND trashed_at=?', uid, bin[1], trashed_at)
+        )
+          fail('Record unavailable. Reopen the Recycle Bin.', 404)
+        if (method === 'DELETE') {
+          run('DELETE FROM records WHERE owner=? AND id=?', uid, bin[1])
+          return send(null)
+        }
+        run('UPDATE records SET trashed_at=NULL WHERE owner=? AND id=?', uid, bin[1])
+        return send(record(bin[1], uid))
+      }
       function memberId(value) {
         if (value === null || value === '') return null
         if (
@@ -272,7 +308,7 @@ export function app(database, cloud = null) {
         if (method === 'DELETE' && member[1]) {
           const id = memberId(member[1])
           if (get('SELECT 1 FROM records WHERE owner=? AND member_id=?', uid, id))
-            fail('Move all records out of this profile first.', 409)
+            fail('Move all records out of this profile and check its Recycle Bin first.', 409)
           run('DELETE FROM members WHERE owner=? AND id=?', uid, id)
           return send({ id })
         }
@@ -396,7 +432,7 @@ export function app(database, cloud = null) {
         return send(record(id, uid))
       }
       if (method === 'DELETE') {
-        run('DELETE FROM records WHERE id=? AND owner=?', id, uid)
+        run('UPDATE records SET trashed_at=? WHERE id=? AND owner=?', new Date().toISOString(), id, uid)
         return send(null)
       }
       fail('Not found', 404)
@@ -407,7 +443,12 @@ export function app(database, cloud = null) {
       )
     }
   })
-  server.on('close', () => db.close())
+  const sweep = setInterval(clearBin, 600000)
+  sweep.unref()
+  server.on('close', () => {
+    clearInterval(sweep)
+    db.close()
+  })
   return server
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

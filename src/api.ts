@@ -20,6 +20,10 @@ export type Doc = Details & {
   created: number
   files: { mime: string; angle: number; sha256?: string; slot?: string; removing?: boolean }[]
 }
+export type BinItem = Pick<Doc, 'id' | 'member_id' | 'title' | 'kind' | 'doctor' | 'clinic'> & {
+  trashed_at: string
+}
+export const retentionMs = 30 * 86400000
 export type Library = { user: Person; members: Member[]; records: Doc[] }
 export const blank: Details = {
   title: '',
@@ -34,7 +38,7 @@ export const blank: Details = {
   entries: [],
 }
 export const kinds = ['Prescription', 'Lab report', 'Imaging', 'Other']
-export const titleOf = (d: Details) =>
+export const titleOf = (d: Pick<Details, 'title' | 'kind' | 'clinic' | 'doctor'>) =>
   d.title || [d.kind, d.clinic || d.doctor].filter(Boolean).join(' · ') || 'Untitled record'
 export const format = (s: string) =>
   s

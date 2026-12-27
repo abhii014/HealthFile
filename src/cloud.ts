@@ -1,7 +1,7 @@
 import { createClient, type User, type SupabaseClient } from '@supabase/supabase-js'
 import { fingerprint } from './duplicates'
 import { cleanEntries } from './entries'
-import { localDay, profile, type Doc, type Library, type Member } from './api'
+import { localDay, type BinItem, profile, type Doc, type Library, type Member } from './api'
 
 const table = 'healthfile_records'
 const membersTable = 'healthfile_members'
@@ -136,6 +136,7 @@ export function connectCloud(config: { url: string; key: string }) {
             .from(table)
             .select('*')
             .eq('owner_id', user.id)
+            .is('trashed_at', null)
             .order('created_at', { ascending: false })
             .order('id')
             .range(start, start + size - 1),
@@ -311,6 +312,7 @@ export function connectCloud(config: { url: string; key: string }) {
         .eq('id', id)
         .maybeSingle()
       if (error) throw Error(error.message)
+      if (data?.trashed_at) throw Error('This record was deleted. Check the Recycle Bin.')
       return data
     }
     const existing = await lookup()
@@ -475,7 +477,10 @@ export function connectCloud(config: { url: string; key: string }) {
               : null
       if (!result) throw Error('Unsupported family profile action.')
       if (result.error?.code === '23505') throw Error('Use a different name for each family profile.')
-      if (result.error?.code === '23503') throw Error('Move all records out of this profile first.')
+      if (result.error?.code === '23503')
+        throw Error(
+          'Check this profile’s Recycle Bin. Restore and move any remaining records, or wait for permanent deletion to finish.',
+        )
       return checked(result)
     }
     if (path === 'scan-document' && method === 'POST') {
@@ -498,6 +503,42 @@ export function connectCloud(config: { url: string; key: string }) {
       const result = await client.auth.updateUser({ data: { display_name } })
       if (result.error) throw result.error
       return toPerson(result.data.user)
+    }
+    if (path === 'bin' && method === 'GET') {
+      const items: BinItem[] = []
+      for (let start = 0; ; start += 100) {
+        const rows = checked(
+          await client
+            .from(table)
+            .select('id,member_id,title,kind,doctor,clinic,trashed_at')
+            .eq('owner_id', uid)
+            .not('trashed_at', 'is', null)
+            .eq('purge_requested', false)
+            .order('trashed_at', { ascending: false })
+            .order('id')
+            .range(start, start + 99),
+        )
+        items.push(...rows)
+        if (rows.length < 100) return items
+      }
+    }
+    const bin = path.match(/^bin\/([a-f0-9-]{36})$/)
+    if (bin && (method === 'POST' || method === 'DELETE')) {
+      const item = body as BinItem
+      const restore = method === 'POST'
+      const request = client
+        .from(table)
+        .update(restore ? { trashed_at: null } : { purge_requested: true })
+        .eq('owner_id', uid)
+        .eq('id', bin[1])
+        .eq('trashed_at', item.trashed_at)
+        .eq('purge_requested', false)
+      const result = await request.select().single()
+      if (result.error)
+        throw Error(
+          'Could not update this record. Reopen the bin to check its recovery period and try again.',
+        )
+      return restore ? toDoc(result.data) : null
     }
     const removal = path.match(/^records\/([a-f0-9-]{36})\/photos\/([0-9])$/)
     if (removal && method === 'DELETE')
@@ -531,14 +572,22 @@ export function connectCloud(config: { url: string; key: string }) {
       )
     }
     if (method === 'DELETE') {
-      const row = checked(
-        await client.from(table).select('files').eq('owner_id', uid).eq('id', id).single(),
-      )
-      const { error } = await files.remove(
-        row.files.map((f: Doc['files'][number], i: number) => [uid, id, f.slot ?? i].join('/')),
-      )
-      if (error) throw Error(error.message)
-      checked(await client.from(table).delete().eq('owner_id', uid).eq('id', id).select('id').single())
+      const member = (body as Pick<Doc, 'member_id'>).member_id
+      const query = client
+        .from(table)
+        .update({ trashed_at: new Date().toISOString() })
+        .eq('owner_id', uid)
+        .eq('id', id)
+        .is('trashed_at', null)
+      const result = await (member ? query.eq('member_id', member) : query.is('member_id', null))
+        .select('id')
+        .single()
+      if (result.error)
+        throw Error(
+          result.error.message.includes('pending photo')
+            ? 'Finish the pending photo removal first.'
+            : 'Could not move the record. Refresh your records and try again.',
+        )
       return null
     }
     throw Error('Unsupported document action.')

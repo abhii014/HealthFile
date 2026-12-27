@@ -9,3 +9,7 @@ enable_confirmations = false
 
 [functions.scan-document]
 verify_jwt = true
+
+[functions.clean-bin]
+# This worker authenticates a single-use scheduler ticket instead of a user JWT.
+verify_jwt = false

@@ -37,6 +37,12 @@ The production Site URL is `https://gethealthfile.vercel.app`. The default Supab
 
 The [built-in Supabase sender](https://supabase.com/docs/guides/auth/auth-smtp) is restricted to team addresses and a shared limit of two messages per hour. To deliver resets to ordinary users, configure a dedicated sender in [HealthFile SMTP settings](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/smtp). Keep its credentials in the dashboard. Disable email link tracking and test with a fictional account at an inbox you control.
 
+## Recycle Bin
+
+**Delete record → Move to bin** hides a whole record from lists, search, Doctors and My Medicines. Select the same family profile and choose **Profile menu → Recycle Bin → Restore** within 30 days. Files, dates, stars and saved details return together. The bin still uses storage. **Delete forever** closes recovery immediately after confirmation. Single-photo removal, local account deletion and discarding a temporary demo bypass the bin. Records permanently erased before this feature cannot be recovered here.
+
+The hosted database sets the deletion time and enforces the 720-hour deadline. Deploy the `clean-bin` Supabase function alongside both recycle bin migrations. Check the project URL in the cleanup migration before deploying elsewhere. Every ten minutes the database closes expired records and queues up to 100 file paths from those or explicitly purged records. A short-lived single-use ticket lets the worker fetch the batch and remove originals through Storage. Later runs retry remaining files and remove the record when its folder is empty. A family profile cannot be removed until its records have been moved or cleaned up. Check the `healthfile-clean-bin` Cron history and function status if cleanup stalls. The separate local demo clears expired data at startup and periodically while running.
+
 ## Medicines and lab results
 
 Use fictional documents only. Select **Scan document → Auto-fill with Groq AI → Try a sample scan** to try the printed medicine and lab examples. For an existing record, open **Edit details** or **Review details**, then scan the selected page. Nothing is scanned retroactively.

@@ -77,6 +77,12 @@ test('Apply the trial migration and verify ownership of documents and storage pa
       'utf8',
     ),
   )
+  await pg.exec(
+    await readFile(
+      new URL('../supabase/migrations/20261227081116_recycle_bin.sql', import.meta.url),
+      'utf8',
+    ),
+  )
   await pg.exec('set role anon')
   await assert.rejects(pg.query('select * from public.healthfile_members'), /permission denied/)
   await pg.exec('set role authenticated')
@@ -125,7 +131,7 @@ test('Apply the trial migration and verify ownership of documents and storage pa
   await pg.exec("insert into public.healthfile_members(name) values ('Mira K')")
   assert.equal((await one('select count(*) as n from public.healthfile_records')).n, 0)
   assert.equal((await one('select count(*) as n from storage.objects')).n, 0)
-  assert.equal((await pg.query('delete from public.healthfile_records')).affectedRows, 0)
+  await assert.rejects(pg.query('delete from public.healthfile_records'), /permission denied/)
   assert.equal((await pg.query('delete from storage.objects')).affectedRows, 0)
   await pg.exec("set test.uid='" + a + "'")
   await assert.rejects(
@@ -133,6 +139,10 @@ test('Apply the trial migration and verify ownership of documents and storage pa
     /Invalid photo count/,
   )
   assert.equal((await pg.query(markPhoto)).affectedRows, 1)
+  await assert.rejects(
+    pg.query('update public.healthfile_records set trashed_at=now()'),
+    /pending photo removal/,
+  )
   const keepPdf =
     "update public.healthfile_records set files=jsonb_set(files - 1,'{0,slot}',to_jsonb('0'::text))"
   await assert.rejects(pg.query(keepPdf), /pending photo removal/)
@@ -150,8 +160,74 @@ test('Apply the trial migration and verify ownership of documents and storage pa
   assert.equal((await pg.query(append, [JSON.stringify(keyed)])).affectedRows, 1)
   await assert.rejects(pg.query(append, [JSON.stringify(keyed)]), /Invalid photo key/)
   assert.deepEqual((await one('select entries from public.healthfile_records')).entries, entries)
-  await pg.exec('update public.healthfile_records set member_id=null')
+  await pg.exec(`reset role;
+    create role service_role bypassrls;
+    create schema cron;
+    create schema net;
+    create function cron.schedule(text,text,text) returns integer language sql as $$ select 1 $$;
+    create function net.http_post(url text,headers jsonb,body jsonb,timeout_milliseconds integer)
+      returns integer language sql as $$ select 1 $$;`)
+  const sql = await readFile(
+    new URL('../supabase/migrations/20261227081117_recycle_bin_cleanup.sql', import.meta.url),
+    'utf8',
+  )
+  await pg.exec(sql.replace(/^create extension .*;$/gm, ''))
+  const trash = "update public.healthfile_records set trashed_at='2001-01-01'"
+  const restore = 'update public.healthfile_records set trashed_at=null'
+  const clean = 'select healthfile_private.clean_bin()'
+  await pg.exec('set role authenticated')
+  await assert.rejects(pg.query('delete from public.healthfile_records'), /permission denied/)
+  assert.equal((await pg.query('delete from storage.objects')).affectedRows, 0)
+  await assert.rejects(pg.query('update public.healthfile_records set purge_requested=true'))
+  await pg.exec(trash)
+  assert(
+    (await one("select trashed_at>now()-interval '10 seconds' as ok from public.healthfile_records")).ok,
+  )
+  assert.equal((await pg.query('delete from storage.objects')).affectedRows, 0)
+  await assert.rejects(pg.query(trash))
+  await assert.rejects(pg.query("update public.healthfile_records set title='Changed'"))
+  await assert.rejects(pg.query('delete from public.healthfile_members'), /foreign key/)
+  await assert.rejects(pg.query(clean), /permission denied/)
+  await assert.rejects(
+    pg.query('select public.healthfile_take_batch(gen_random_uuid())'),
+    /permission denied/,
+  )
+  await pg.exec("set test.uid='" + b + "'")
+  assert.equal((await pg.query(restore)).affectedRows, 0)
+  assert.equal(
+    (await pg.query('update public.healthfile_records set purge_requested=true')).affectedRows,
+    0,
+  )
+  await pg.exec("set test.uid='" + a + "'")
+  await pg.exec(restore)
+  const restored = await one('select * from public.healthfile_records')
+  assert.equal(restored.member_id, member.id)
+  assert.deepEqual(restored.entries, entries)
+  assert.equal(restored.files[1].slot, slot)
+  await pg.exec(trash)
+  await pg.exec('begin; update public.healthfile_records set purge_requested=true')
+  await assert.rejects(pg.query(restore))
+  await pg.exec('rollback')
+  await pg.exec('reset role; ' + clean)
+  assert.equal((await one('select count(*) n from healthfile_private.cleanup_batch')).n, 0)
+  // Advance this fictional row to the boundary without waiting a month.
+  await pg.exec(`alter table public.healthfile_records disable trigger healthfile_guard_bin;
+    update public.healthfile_records set trashed_at=now()-interval '720 hours';
+    alter table public.healthfile_records enable trigger healthfile_guard_bin;
+    set role authenticated`)
+  await assert.rejects(pg.query(restore), /Recovery period ended/)
+  await pg.exec('reset role; ' + clean)
+  const { ticket } = await one('select ticket from healthfile_private.cleanup_batch')
+  assert((await one('select purge_requested from public.healthfile_records')).purge_requested)
+  await pg.exec('set role service_role')
+  const take = () => one("select public.healthfile_take_batch('" + ticket + "') paths")
+  assert.deepEqual((await take()).paths, [a + '/' + id + '/0', a + '/' + id + '/' + slot])
+  assert.equal((await take()).paths, null)
+  await pg.exec('reset role; ' + clean)
+  assert.equal((await one('select count(*) n from healthfile_private.cleanup_batch')).n, 1)
+  // Stand in for successful Storage API removal in this test database only.
+  await pg.exec('delete from storage.objects; ' + clean)
+  assert.equal((await one('select count(*) n from public.healthfile_records')).n, 0)
+  await pg.exec('set role authenticated')
   assert.equal((await pg.query('delete from public.healthfile_members')).affectedRows, 1)
-  assert.equal((await pg.query('delete from storage.objects')).affectedRows, 2)
-  assert.equal((await pg.query('delete from public.healthfile_records')).affectedRows, 1)
 })

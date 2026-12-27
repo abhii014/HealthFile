@@ -34,6 +34,7 @@ import {
 } from 'lucide-react'
 import { Dialog, Logo, Select, StarButton, TypeIcon } from './ui'
 import { RecordDialog } from './Record'
+import { RecycleBin } from './RecycleBin'
 import { PasswordReset, type PasswordScreen } from './PasswordReset'
 import { Medicines } from './Medicines'
 import { Doctors } from './Doctors'
@@ -62,6 +63,7 @@ const clearFilters = { kind: '', from: '', to: '', by: 'Document date' }
 type Panel =
   | 'account'
   | 'family'
+  | 'bin'
   | 'move'
   | 'filters'
   | 'add'
@@ -271,10 +273,10 @@ function App() {
   }
   function remove(d: Doc) {
     void act(async () => {
-      await api('records/' + d.id, 'DELETE')
+      await api('records/' + d.id, 'DELETE', { member_id: d.member_id })
       setLib((l) => (l ? { ...l, records: l.records.filter((r) => r.id !== d.id) } : null))
       open('')
-      notify('Record deleted')
+      notify('Moved to Recycle Bin for 30 days')
     })
   }
   function star(d: Doc) {
@@ -613,6 +615,9 @@ function App() {
             </button>
             {menu === 'profile' && (
               <div className="menu">
+                <button onClick={() => open('bin')}>
+                  <Trash2 /> Recycle Bin
+                </button>
                 <button onClick={() => open('family')}>
                   <UsersRound />
                   Family profiles
@@ -984,6 +989,18 @@ function App() {
         </footer>
       </main>
       {toastEl}
+      {panel === 'bin' && (
+        <RecycleBin
+          member={member}
+          close={() => open('')}
+          restored={(record) => {
+            update(record)
+            open('')
+            navigate(0, true)
+            notify('Record restored to ' + (member?.name || 'Me'))
+          }}
+        />
+      )}
       {panel === 'family' && (
         <FamilyDialog
           library={lib}
@@ -1031,6 +1048,8 @@ function App() {
           member={member}
           change={update}
           remove={remove}
+          removalError={error}
+          removing={pending}
           close={() => open('')}
           notice={notify}
         />
@@ -1114,7 +1133,7 @@ function App() {
             </div>
             <p>
               {cloudMode
-                ? 'Your records stay in Supabase after sign-out. Delete individual records here. Contact the project owner for account deletion.'
+                ? 'Your records stay in Supabase after sign-out. Deleted records stay in the Recycle Bin for 30 days. Contact the project owner for account deletion.'
                 : user.email
                   ? 'Your records stay here when you sign out.'
                   : 'Sign out to discard this demo. Keep edits in a separate local account.'}
@@ -1149,14 +1168,21 @@ function App() {
       {['delete', 'erase', 'signout'].includes(panel) && (
         <Dialog
           title={
-            panel === 'delete' ? 'Delete record?' : panel === 'erase' ? 'Delete profile?' : 'Sign out?'
+            panel === 'delete'
+              ? 'Move to Recycle Bin?'
+              : panel === 'erase'
+                ? 'Delete profile?'
+                : 'Sign out?'
           }
           close={() => open('')}
+          lock={pending}
         >
           <section className="pad">
             <p>
               {panel === 'delete' && selected
-                ? 'Permanently remove “' + titleOf(selected) + '” and its original files?'
+                ? 'You can restore “' +
+                  titleOf(selected) +
+                  '” and all its files from the profile menu for 30 days. After that, they will be permanently deleted.'
                 : panel === 'erase'
                   ? 'This permanently deletes the local profile and all of its records.'
                   : cloudMode
@@ -1167,7 +1193,7 @@ function App() {
             </p>
             {error && <p className="error">{error}</p>}
             <div className="actions">
-              <button className="secondary" onClick={() => open('')}>
+              <button className="secondary" disabled={pending} onClick={() => open('')}>
                 Cancel
               </button>
               <button
@@ -1177,7 +1203,11 @@ function App() {
                   panel === 'delete' && selected ? remove(selected) : logout(panel === 'erase')
                 }
               >
-                {panel === 'signout' ? 'Sign out' : 'Delete permanently'}
+                {panel === 'signout'
+                  ? 'Sign out'
+                  : panel === 'delete'
+                    ? 'Move to bin'
+                    : 'Delete permanently'}
               </button>
             </div>
           </section>

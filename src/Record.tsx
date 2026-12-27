@@ -54,6 +54,8 @@ type Props = {
   close: () => void
   change: (d: Doc) => void
   remove: (d: Doc) => void
+  removalError: string
+  removing: boolean
   notice: (s: string) => void
 }
 type Suggestion = { key: Exclude<keyof Details, 'entries'>; value: string; page: number; source: string }
@@ -164,6 +166,8 @@ export function RecordDialog({
   close,
   change,
   remove,
+  removalError,
+  removing,
   notice,
   records,
   viewExisting,
@@ -792,7 +796,7 @@ export function RecordDialog({
                   : 'Add record'
       }
       wide={!removingPhoto && !adding && !cameraOpen && !pending && (files.length > 0 || !!saved)}
-      lock={!!busy}
+      lock={!!busy || removing}
       close={() =>
         removingPhoto
           ? cancelPhoto()
@@ -831,6 +835,11 @@ export function RecordDialog({
           e.target.value = ''
         }}
       />
+      {removalError && (
+        <div role="alert" className="error">
+          {removalError}
+        </div>
+      )}
       {error && (
         <div role="alert" className="error">
           {error}{' '}
@@ -1020,7 +1029,7 @@ export function RecordDialog({
             {confirm === 'download'
               ? 'Download original?'
               : confirm === 'delete'
-                ? 'Delete this record?'
+                ? 'Move to Recycle Bin?'
                 : 'Discard unsaved changes?'}
           </h3>
           <p>
@@ -1029,7 +1038,7 @@ export function RecordDialog({
                 (pdf ? 'the entire PDF' : 'image ' + (index + 1)) +
                 ' will leave HealthFile and be saved on this device.'
               : confirm === 'delete'
-                ? 'The original files and all details will be removed from your account. This cannot be undone.'
+                ? 'You can restore this record and all its files from the profile menu for 30 days. After that, they will be permanently deleted.'
                 : 'Your unsaved changes will be lost.'}
           </p>
           <div className="actions">
@@ -1037,6 +1046,7 @@ export function RecordDialog({
               Cancel
             </button>
             <button
+              disabled={removing}
               className={confirm === 'download' ? 'primary' : 'danger'}
               onClick={() => {
                 if (confirm === 'download') download()
@@ -1046,11 +1056,7 @@ export function RecordDialog({
                 } else close()
               }}
             >
-              {confirm === 'download'
-                ? 'Download'
-                : confirm === 'delete'
-                  ? 'Delete permanently'
-                  : 'Discard'}
+              {confirm === 'download' ? 'Download' : confirm === 'delete' ? 'Move to bin' : 'Discard'}
             </button>
           </div>
         </section>
@@ -1325,7 +1331,11 @@ export function RecordDialog({
                   <Pencil />
                   {saved.review ? 'Review details' : 'Edit details'}
                 </button>
-                <button className="link red block" onClick={() => setConfirm('delete')}>
+                <button
+                  disabled={removing}
+                  className="link red block"
+                  onClick={() => setConfirm('delete')}
+                >
                   <Trash2 />
                   Delete record
                 </button>

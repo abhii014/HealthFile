@@ -1,0 +1,58 @@
+.bin-panel {
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.bin-panel .tip {
+  margin: 0 0 8px;
+}
+.bin-item {
+  padding: 18px 0 0;
+}
+.bin-item + .bin-item {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.bin-item h3,
+.bin-empty h3 {
+  font-size: 16px;
+  margin: 0;
+  color: var(--ink);
+}
+.bin-item .row {
+  align-items: center;
+  gap: 12px;
+}
+.bin-item .row + p {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 10px 0;
+}
+.bin-item time {
+  color: var(--text);
+}
+.bin-controls,
+.bin-controls button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+}
+.bin-controls {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.bin-controls .secondary {
+  color: var(--blue);
+  padding: 0 12px;
+}
+.bin-empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 32px 0;
+  color: var(--muted);
+}
+.bin-panel [role='status'] {
+  font-size: 14px;
+  color: var(--text);
+}
