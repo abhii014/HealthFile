@@ -14,6 +14,7 @@
     "format": "prettier --write src tests scripts *.mjs index.html",
     "test": "node --test tests/*.test.mjs",
     "test:browser": "node tests/browser.mjs",
+    "test:ios": "node tests/ios-auth.mjs",
     "test:cloud": "node tests/cloud-browser.mjs",
     "test:hosted": "node tests/cloud-browser.mjs --hosted",
     "check:cloud": "node scripts/check-cloud.mjs"
