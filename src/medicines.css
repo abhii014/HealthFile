@@ -15,7 +15,7 @@
   gap: 12px;
 }
 .medicine-heading .avatar {
-  color: var(--blue);
+  color: var(--brand);
   background: var(--pale);
 }
 .medicine-heading h2 {

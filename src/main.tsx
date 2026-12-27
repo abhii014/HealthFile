@@ -18,6 +18,7 @@ import {
   UserRound,
   UserPlus,
   UsersRound,
+  Upload,
   FolderInput,
   Trash2,
   Pencil,
@@ -80,7 +81,20 @@ type Panel =
   | 'signup'
   | 'signin'
   | ''
+const phoneLayout = window.matchMedia('(max-width: 760px)')
+const shortDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
+const longDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+function compactDate(value: string) {
+  const day = new Date(value + 'T12:00')
+  return (day.getFullYear() === new Date().getFullYear() ? shortDate : longDate).format(day)
+}
 function App() {
+  const [phone, setPhone] = useState(phoneLayout.matches)
+  useEffect(() => {
+    const sync = () => setPhone(phoneLayout.matches)
+    phoneLayout.addEventListener('change', sync)
+    return () => phoneLayout.removeEventListener('change', sync)
+  }, [])
   const [lib, setLib] = useState<Library | null>(null)
   const [active, setActive] = useState('')
   const [loaded, setLoaded] = useState(false)
@@ -520,6 +534,10 @@ function App() {
       </main>
     )
   const anyFilters = !!(filters.kind || filters.from || filters.to)
+  const quickHome = phone && quick && !tab && !anyFilters
+  const recent = quickHome && !search
+  const showShortcuts = !tab && (!phone || recent)
+  const useGrid = grid && !quickHome
   const docs =
     tab === directoryTab || tab === medicinesTab
       ? []
@@ -556,10 +574,12 @@ function App() {
             )
           })
           .sort((a, b) =>
-            sort === sorts[2]
-              ? titleOf(a).localeCompare(titleOf(b))
-              : (sort === sorts[0] ? b.added.localeCompare(a.added) : b.date.localeCompare(a.date)) ||
-                b.created - a.created,
+            recent
+              ? b.added.localeCompare(a.added) || b.created - a.created
+              : sort === sorts[2]
+                ? titleOf(a).localeCompare(titleOf(b))
+                : (sort === sorts[0] ? b.added.localeCompare(a.added) : b.date.localeCompare(a.date)) ||
+                  b.created - a.created,
           )
   const initials = user.name
     .split(' ')
@@ -665,13 +685,13 @@ function App() {
         </div>
       </header>
       <nav className="mobile-dock" aria-label="Main">
-        <button aria-current={!tab && quick ? 'page' : undefined} onClick={() => navigate(0, true)}>
+        <button aria-current={quickHome ? 'page' : undefined} onClick={() => navigate(0, true)}>
           <House />
           Home
         </button>
         <button
           aria-label={member ? 'Records' : 'My records'}
-          aria-current={tab < 3 && (tab !== 0 || !quick) ? 'page' : undefined}
+          aria-current={tab < 3 && !quickHome ? 'page' : undefined}
           onClick={() => navigate(0)}
         >
           <Files />
@@ -679,7 +699,7 @@ function App() {
         </button>
         <button
           className="dock-scan"
-          aria-label={tab < 3 && (tab !== 0 || !quick) ? 'Scan document' : 'Scan'}
+          aria-label={tab < 3 && !recent ? 'Scan document' : 'Scan'}
           onClick={() => open('scan')}
         >
           <span>
@@ -703,12 +723,24 @@ function App() {
           Doctors
         </button>
       </nav>
-      <main className={'shell home' + (quick && !tab ? ' quick-home' : '')}>
+      <main className={'shell home' + (quickHome ? ' quick-home' : '')}>
         <div className="family-bar">
-          <ProfileSelect library={lib} value={active} onSelect={switchMember} disabled={pending} />
-          <button className="link" onClick={() => open('family')} disabled={pending}>
-            <UserPlus /> Family profiles
-          </button>
+          <ProfileSelect
+            library={lib}
+            value={active}
+            onSelect={switchMember}
+            disabled={pending}
+            compact={quickHome}
+          />
+          {showShortcuts ? (
+            <small className="profile-count">
+              {rows.length} {rows.length === 1 ? 'record' : 'records'}
+            </small>
+          ) : (
+            <button className="link" onClick={() => open('family')} disabled={pending}>
+              <UserPlus /> Family profiles
+            </button>
+          )}
         </div>
         {tab === medicinesTab ? (
           <>
@@ -761,42 +793,70 @@ function App() {
                 <Plus />
               </button>
             </div>
-            <section className="hero">
-              <img className="art" src="/archive.svg" alt="" />
-              <div className="intro">
-                <h1>{!tab && member ? 'Family records' : tabs[tab]}</h1>
-                <p>
-                  {
-                    [
-                      member
-                        ? 'Prescriptions, reports, and scans for this profile.'
-                        : 'Your prescriptions, reports, and scans in one place.',
-                      'Quick access to the records you use most.',
-                      'Review saved documents and add missing details.',
-                    ][tab]
-                  }
-                </p>
-                <div className="actions">
-                  <button className="primary" onClick={() => open('add')}>
-                    <Plus />
-                    Add record
+            {showShortcuts ? (
+              <section className="quick-panel" aria-label="Quick access">
+                <div className="hero">
+                  <img className="art" src="/archive.svg" alt="" />
+                  <div className="intro">
+                    <h1>{member ? 'Family records' : 'My records'}</h1>
+                    <p>Prescriptions &amp; reports</p>
+                    <button className="primary" onClick={() => open('scan')}>
+                      <ScanLine />
+                      Scan document
+                    </button>
+                  </div>
+                </div>
+                <div className="shortcuts">
+                  <button onClick={() => open('add')}>
+                    <Upload />
+                    Upload
                   </button>
-                  <button className="secondary" onClick={() => open('scan')}>
-                    <ScanLine />
-                    Scan document
+                  <button aria-label={phone ? 'Starred' : 'Starred records'} onClick={() => navigate(1)}>
+                    <Star />
+                    Starred
+                  </button>
+                  <button aria-label="Family profiles" disabled={pending} onClick={() => open('family')}>
+                    <UsersRound />
+                    Family
                   </button>
                 </div>
-              </div>
-            </section>
+              </section>
+            ) : (
+              !phone && (
+                <section className="hero">
+                  <img className="art" src="/archive.svg" alt="" />
+                  <div className="intro">
+                    <h1>{tabs[tab]}</h1>
+                    <p>
+                      {tab === 1
+                        ? 'Quick access to the records you use most.'
+                        : 'Review saved documents and add missing details.'}
+                    </p>
+                    <div className="actions">
+                      <button className="primary" onClick={() => open('scan')}>
+                        <ScanLine />
+                        Scan document
+                      </button>
+                      <button className="secondary" onClick={() => open('add')}>
+                        <Plus />
+                        Add record
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              )
+            )}
             <div className="library-title">
               <h2>
                 <span className="full-label">{tab ? tabs[tab] : 'All records'}</span>
                 <span className="quick-label">{search ? 'Search results' : 'Recent records'}</span>{' '}
-                <span>{docs.length}</span>
+                {!recent && <span>{docs.length}</span>}
               </h2>
-              <button className="link mobile-all" onClick={() => navigate(0)}>
-                View all <ChevronRight />
-              </button>
+              {recent && (
+                <button className="link mobile-all" onClick={() => navigate(0)}>
+                  View all <ChevronRight />
+                </button>
+              )}
               <div className="trial">
                 <ShieldCheck size={16} />
                 Sample records only
@@ -808,7 +868,11 @@ function App() {
                 <input
                   aria-label="Search records"
                   type="search"
-                  placeholder="Find a record, doctor or medicine"
+                  placeholder={
+                    quickHome
+                      ? 'Search records, doctors or clinics'
+                      : 'Find a record, doctor or medicine'
+                  }
                   value={search}
                   onChange={(e) => {
                     setSearch(e.target.value)
@@ -863,9 +927,6 @@ function App() {
                 ))}
               </div>
             </section>
-            <div className="mobile-trial">
-              <ShieldCheck /> Fictional records only
-            </div>
             {anyFilters && (
               <button className="link clear" onClick={() => setFilters(clearFilters)}>
                 <X />
@@ -886,8 +947,8 @@ function App() {
               </p>
             )}
             {docs.length ? (
-              <section aria-label="Records" className={grid ? 'cards' : 'records'}>
-                {!grid && (
+              <section aria-label="Records" className={useGrid ? 'cards' : 'records'}>
+                {!useGrid && (
                   <div className="line headings">
                     <span>Record name</span>
                     <span>Doctor / Facility</span>
@@ -896,7 +957,7 @@ function App() {
                     <span />
                   </div>
                 )}
-                {docs.slice(0, limit).map((d, i) => (
+                {docs.slice(0, recent ? 3 : limit).map((d, i) => (
                   <article className="line" key={d.id}>
                     <div className="docname">
                       <TypeIcon kind={d.kind} />
@@ -905,8 +966,18 @@ function App() {
                           {titleOf(d)}
                         </button>
                         <small>
-                          {d.kind || 'Unclassified'}
-                          {d.review && <span className="pending">Needs details</span>}
+                          {quickHome ? (
+                            <>
+                              <span>{d.doctor || d.clinic || d.kind || 'Record'}</span>
+                              <time dateTime={d.date || d.added}>
+                                {' '}
+                                · {compactDate(d.date || d.added)}
+                              </time>
+                            </>
+                          ) : (
+                            d.kind || 'Unclassified'
+                          )}
+                          {d.review && !quickHome && <span className="pending">Needs details</span>}
                         </small>
                       </div>
                     </div>
@@ -915,11 +986,11 @@ function App() {
                       {d.doctor && <small>{d.clinic || '—'}</small>}
                     </div>
                     <div className="date">
-                      {grid && <CalendarDays />}
+                      {useGrid && <CalendarDays />}
                       {format(d.date)}
                     </div>
                     <div className="added">
-                      {grid && 'Added '}
+                      {useGrid && 'Added '}
                       {format(d.added)}
                     </div>
                     <div className="end">
@@ -933,7 +1004,7 @@ function App() {
                           <Ellipsis />
                         </button>
                         {menu === d.id && (
-                          <div className={'menu ' + (i >= limit - 1 ? 'above' : '')}>
+                          <div className={'menu ' + (recent || i >= limit - 1 ? 'above' : '')}>
                             <button onClick={() => open('view', d)}>
                               <FolderOpen />
                               Open record
@@ -989,7 +1060,7 @@ function App() {
                 </button>
               </div>
             )}
-            {docs.length > limit && (
+            {!recent && docs.length > limit && (
               <button className="secondary more" onClick={() => setLimit(limit + 10)}>
                 Show more records
                 <ChevronDown />
@@ -998,8 +1069,16 @@ function App() {
           </>
         )}
         <footer>
-          HealthFile · {cloudMode ? 'Supabase cloud trial' : 'Local test version'} · Use fictional data
-          only
+          {quickHome ? (
+            <>
+              <ShieldCheck size={15} /> Fictional records only
+            </>
+          ) : (
+            <>
+              HealthFile · {cloudMode ? 'Supabase cloud trial' : 'Local test version'} · Use fictional
+              data only
+            </>
+          )}
         </footer>
       </main>
       {toastEl}

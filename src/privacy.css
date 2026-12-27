@@ -12,7 +12,7 @@
   padding: 12px 0 2px;
 }
 .mask-info svg {
-  color: var(--blue);
+  color: var(--brand);
   width: 22px;
   height: 22px;
   flex: none;
@@ -33,13 +33,13 @@
   font-size: 13px;
   min-height: 40px;
   padding: 0 8px;
-  color: var(--blue);
+  color: var(--brand);
   gap: 6px;
   border-radius: 9px;
 }
 .mask-tools button[aria-pressed='true'] {
   color: #fff;
-  background: var(--blue);
+  background: var(--brand);
 }
 .mask-zoom {
   margin-left: auto;
@@ -52,7 +52,7 @@
   overscroll-behavior: contain;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: #f1f5fc;
+  background: #f2f7f4;
 }
 .mask-layer {
   position: relative;
@@ -84,7 +84,7 @@
   pointer-events: none;
 }
 .mask-cover.draft {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--brand);
 }
 .privacy-review > small {
   color: var(--text);
@@ -116,7 +116,7 @@
   height: 18px;
   flex: none;
   margin: 0;
-  accent-color: var(--blue);
+  accent-color: var(--brand);
 }
 @media (max-height: 570px) {
   .privacy-review {

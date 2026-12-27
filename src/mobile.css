@@ -32,30 +32,83 @@
 .phone-camera p[role='alert'] {
   color: #aa263d;
 }
-:root {
-  background: white;
-  --blue: #2455d5;
-  --pale: #f1f5ff;
-}
-.top,
-.hero,
-.center {
-  background: white;
-}
-.hero {
-  border-color: var(--line);
-  box-shadow: 0 4px 18px #20376808;
-}
 .brand {
-  gap: 5px;
+  gap: 9px;
 }
 .brand img {
-  transform: scale(1.13);
+  width: 33px;
+  height: 33px;
+}
+.profile-count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.quick-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr);
+  gap: 20px;
+}
+.quick-panel .intro {
+  padding: 24px 30px;
+}
+.quick-panel h1 {
+  font-size: 32px;
+  letter-spacing: -1.2px;
+}
+.quick-panel .intro p {
+  width: auto;
+  margin: 5px 0 17px;
+}
+.shortcuts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: stretch;
+}
+.shortcuts button {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  flex-direction: column;
+  gap: 13px;
+  color: var(--ink);
+  box-shadow: 0 3px 10px #113e2605;
+}
+.shortcuts button:hover {
+  background: #f8fcfa;
+  border-color: #9ad7bb;
+}
+.shortcuts button svg {
+  width: 28px;
+  height: 28px;
+  color: var(--brand);
+}
+.shortcuts button:nth-child(2) svg {
+  color: #c57b0d;
+}
+.shortcuts button:last-child svg {
+  color: #188363;
+}
+@media (min-width: 761px) and (max-width: 1000px) {
+  .quick-panel {
+    gap: 14px;
+  }
+  .quick-panel .intro {
+    padding: 22px;
+  }
+  .quick-panel h1 {
+    font-size: 27px;
+  }
+  .shortcuts {
+    gap: 8px;
+  }
+  .shortcuts button {
+    font-size: 13px;
+  }
 }
 .mobile-dock,
 .mobile-views,
 .mobile-all,
-.mobile-trial,
 .welcome-art,
 .library-title h2 .quick-label {
   display: none;
@@ -89,16 +142,30 @@
   .profile {
     min-height: 44px;
   }
-  .profile .avatar {
-    background: #eef3ff;
-    color: #254699;
+  .top .brand img {
+    width: 29px;
+    height: 29px;
   }
+  .top .brand {
+    font-size: 21px;
+    gap: 8px;
+  }
+  .top .profile > svg {
+    display: none;
+  }
+  .top .profile .avatar {
+    width: 35px;
+    height: 35px;
+    background: #e2f6eb;
+    color: #0a7048;
+  }
+
   .family-bar {
     margin-bottom: 12px;
   }
   .family-bar .person-select {
-    background: #f7f9fd;
-    border-color: #edf0f7;
+    background: #f6faf8;
+    border-color: #daebe1;
     padding-left: 10px;
   }
   .family-bar .person-select select {
@@ -114,7 +181,7 @@
     inset: auto 0 0;
     z-index: 6;
     background: white;
-    box-shadow: 0 -3px 15px #15254909;
+    box-shadow: 0 -3px 15px #12342409;
     border-top: 1px solid var(--line);
     display: grid;
     grid-template-columns: 1fr 1fr 0.96fr 1.14fr 1fr;
@@ -135,7 +202,7 @@
     font-weight: 540;
     gap: 5px;
     line-height: 1.25;
-    color: #52627a;
+    color: #526b61;
   }
   .mobile-dock button svg {
     display: block;
@@ -145,30 +212,22 @@
   .mobile-dock button[aria-current],
   .mobile-dock .dock-scan {
     font-weight: 700;
-    color: var(--blue);
+    color: var(--brand);
   }
   .mobile-dock button[aria-current] svg {
     stroke-width: 2.35;
   }
-  .mobile-dock button[aria-current]:after {
-    content: '';
-    width: 23px;
-    height: 3px;
-    border-radius: 9px;
-    background: var(--blue);
-    position: absolute;
-    top: -8px;
-  }
   .mobile-dock .dock-scan span {
     display: grid;
     place-items: center;
-    border: 1px solid #dbe5fa;
-    width: 51px;
-    height: 51px;
-    margin-top: -22px;
-    background: white;
-    border-radius: 17px;
-    box-shadow: 0 4px 13px #1f4caa1a;
+    border: 3px solid white;
+    width: 54px;
+    height: 54px;
+    margin-top: -24px;
+    background: var(--brand);
+    color: white;
+    border-radius: 19px;
+    box-shadow: 0 3px 8px #07573225;
   }
   .mobile-dock .dock-scan svg {
     width: 27px;
@@ -185,7 +244,7 @@
   }
   .mobile-views button {
     font-size: 12px;
-    color: #485675;
+    color: #3b584c;
     min-height: 44px;
     padding: 0 12px;
     gap: 5px;
@@ -195,19 +254,18 @@
   }
   .mobile-views button[aria-pressed='true'] {
     background: var(--pale);
-    border-color: #dbe5ff;
-    color: var(--blue);
+    border-color: #c9e6d7;
+    color: var(--brand);
   }
   .mobile-views button svg {
     width: 16px;
   }
   .mobile-views .mobile-add {
     margin-left: auto;
-    color: var(--blue);
+    color: var(--brand);
     width: 44px;
     min-width: 44px;
   }
-  .home:not(.quick-home) > .hero,
   .quick-home > .mobile-views {
     display: none;
   }
@@ -225,65 +283,163 @@
   .quick-home > .toolbar > :not(.search) {
     display: none;
   }
-  .quick-home > .hero {
+  .quick-home > .quick-panel {
     order: -2;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
   }
-  .quick-home > .mobile-trial {
-    order: -1;
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    font-size: 11.5px;
-    color: var(--muted);
-    margin: 9px 2px 0;
+  .quick-home .hero {
+    border-radius: 17px;
   }
-  .mobile-trial svg {
-    width: 15px;
-    height: 15px;
-  }
-  .quick-home > .hero .intro {
-    padding: 18px;
+  .quick-home .intro {
+    padding: 16px 18px;
   }
   .quick-home .intro h1 {
-    font-size: 24px;
-    letter-spacing: -0.8px;
+    font:
+      760 26px/1.2 Inter,
+      sans-serif;
+    letter-spacing: -1.1px;
   }
   .quick-home .intro p {
-    max-width: 59%;
-    margin: 6px 0 16px;
+    font-size: 12.5px;
+    margin: 4px 0 14px;
+    line-height: 1.4;
+  }
+  .quick-home .intro .primary {
+    height: 44px;
+    padding: 0 14px;
+    gap: 7px;
     font-size: 13px;
-    line-height: 1.5;
+    border-radius: 12px;
+    font-weight: 660;
   }
-  .quick-home .intro .actions {
-    display: flex;
-    gap: 8px;
-  }
-  .quick-home .intro .actions button {
-    min-height: 45px;
-    padding: 0 9px;
-    gap: 6px;
-    font-size: 13px;
-    flex: 1 1 auto;
-  }
-  .quick-home .intro .actions .primary {
-    background: white;
-    border: 1px solid #d5dff0;
-    color: var(--ink);
-    box-shadow: none;
-  }
-  .quick-home .intro .actions .secondary {
-    background: var(--pale);
-    border-color: #d5e3ff;
-    color: #194cb8;
+  .quick-home .intro svg {
+    width: 18px;
+    height: 18px;
   }
   .quick-home .art {
-    height: 67%;
-    width: 51%;
+    height: 100%;
+    width: 41%;
+    right: 0;
     top: 0;
-    right: -4%;
+  }
+  .quick-home .shortcuts {
+    gap: 7px;
+  }
+  .quick-home .shortcuts button {
+    min-height: 65px;
+    gap: 6px;
+    font-size: 12px;
+    border-radius: 14px;
+    box-shadow: none;
+  }
+  .quick-home .shortcuts button svg {
+    width: 20px;
+    height: 20px;
+  }
+  .quick-home .family-bar {
+    margin: 0 0 8px;
+    min-height: 44px;
+  }
+  .quick-home .family-bar .person-select {
+    border: 0;
+    background: transparent;
+    flex: 0 1 auto;
+    color: var(--ink);
+    gap: 7px;
+    padding: 0;
+  }
+  .quick-home .person-select span {
+    display: none;
+  }
+  .quick-home .family-bar .person-select select {
+    font-size: 14px;
+    font-weight: 650;
+    field-sizing: content;
+    padding-right: 24px;
+    min-height: 44px;
+  }
+  .quick-home .person-select svg:last-child {
+    color: var(--ink);
+    right: 3px;
+  }
+  .quick-home .search input {
+    font-size: 16px;
+    padding-left: 42px;
+    border-radius: 14px;
+  }
+  .quick-home .search input::placeholder {
+    font-size: 13px;
+  }
+  .quick-home .search svg {
+    width: 18px;
+    height: 18px;
+    top: 14px;
+    left: 14px;
+  }
+  .quick-home .records {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .quick-home .records article.line {
+    border-radius: 0;
+    min-height: 68px;
+    padding: 8px 0;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 1fr;
+    column-gap: 3px;
+  }
+  .quick-home .records .docname {
+    padding: 0;
+    gap: 11px;
+    align-items: center;
+  }
+  .quick-home .docname .tile {
+    width: 42px;
+    height: 42px;
+    border-radius: 13px;
+  }
+  .quick-home .docname .tile svg {
+    width: 21px;
+    height: 21px;
+  }
+  .quick-home .record-link {
+    font-size: 14px;
+    letter-spacing: -0.3px;
+    line-height: 1.4;
+  }
+  .quick-home .docname small {
+    display: flex;
+    gap: 4px;
+    font-size: 12px;
+    margin-top: 3px;
+  }
+  .quick-home .docname small span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .quick-home .docname time {
+    flex: none;
+  }
+  .quick-home .records .facility,
+  .quick-home .records .date {
+    display: none;
+  }
+  .quick-home .records .end .icon {
+    min-height: 44px;
+    width: 40px;
+  }
+  .quick-home footer {
+    padding: 19px 0 0;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    justify-content: center;
   }
   .quick-home > .library-title {
-    margin: 10px 0 8px;
+    margin: 12px 0 1px;
     min-height: 44px;
   }
   .quick-home > .library-title .full-label,
@@ -307,8 +463,8 @@
     gap: 6px;
   }
   .search input {
-    background: #f7f9fc;
-    border-color: #e9edf5;
+    background: #f6faf8;
+    border-color: #dcebe1;
   }
   .records .end button {
     width: 40px;
@@ -351,7 +507,7 @@
     border-radius: 13px;
   }
   .login .google-signin {
-    border-color: #d3dae6;
+    border-color: #d6e5dc;
   }
   .login .welcome-art {
     display: flex;
@@ -364,8 +520,8 @@
     object-fit: contain;
   }
   .login .tip {
-    background: #f6f8fd;
-    color: #485675;
+    background: #f3f9f6;
+    color: #3b584c;
     font-size: 13px;
   }
 }
@@ -377,15 +533,40 @@
   .mobile-views button:not(.mobile-add) svg {
     display: none;
   }
-  .quick-home > .hero .intro {
-    padding: 14px;
+  .quick-home .intro {
+    padding: 15px;
   }
-  .quick-home .intro .actions button {
-    padding: 0 6px;
+  .quick-home .intro h1 {
+    font-size: 21px;
+  }
+  .quick-home .intro p {
     font-size: 12px;
   }
-  .quick-home .intro .actions svg {
-    width: 16px;
+  .quick-home .intro .primary {
+    padding: 0 10px;
+    font-size: 12px;
+  }
+  .quick-home .art {
+    width: 37%;
+  }
+  .quick-home .search input::placeholder {
+    font-size: 12px;
+  }
+  .quick-home .docname small {
+    font-size: 11px;
+  }
+  .quick-home .records .docname {
+    gap: 7px;
+  }
+  .quick-home .docname .tile {
+    width: 36px;
+    height: 36px;
+  }
+  .quick-home .record-link {
+    font-size: 13px;
+  }
+  .quick-home .records .end .icon {
+    width: 36px;
   }
 }
 @media (max-height: 670px) {
@@ -401,9 +582,7 @@
   .mobile-dock .dock-scan {
     position: relative;
   }
-  .quick-home .hero + .library-title {
-    justify-content: space-between;
-  }
+
   .mobile-views {
     flex-wrap: wrap;
   }

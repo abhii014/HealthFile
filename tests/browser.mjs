@@ -46,6 +46,21 @@ try {
   await page.goto(url)
   await button('General consultation').waitFor()
   await shot('desktop')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await click('Home')
+  const shortcuts = page.getByRole('region', { name: 'Quick access' })
+  await shortcuts.waitFor()
+  assert.equal(await page.locator('article.line').count(), 3)
+  assert.equal(await page.locator('.record-link').first().innerText(), 'General consultation')
+  await shot('quick-sample')
+  await search('Travel consultation')
+  await button('Travel consultation').waitFor()
+  assert(await shortcuts.isHidden())
+  await search('')
+  await shortcuts.waitFor()
+  await click('View all')
+  assert((await page.locator('article.line').count()) > 3)
+  await page.setViewportSize({ width: 1366, height: 930 })
   await click('Emergency Health Card')
   await field('Known allergies').fill('Test pollen')
   await click('Cancel')
@@ -226,7 +241,7 @@ try {
   await fill('taylor@example.test')
   await click('Create account', dialog)
   await page.getByText('Your archive is ready').waitFor()
-  await click('Add record')
+  await click('Upload')
   await page.locator('input[multiple]').setInputFiles({
     name: 'sample.pdf',
     mimeType: 'application/pdf',
@@ -264,7 +279,7 @@ try {
   assert.equal(await dialog.getByText('SampleMed').count(), 0)
   await dialog.getByText('Demo marker', { exact: true }).waitFor()
   await click('Close')
-  await click('Add record')
+  await click('Upload')
   await page.locator('input[multiple]').setInputFiles({
     name: 'renamed.pdf',
     mimeType: 'application/pdf',
@@ -311,7 +326,7 @@ try {
   await click('Delete record')
   await click('Move to bin')
   await dialog.waitFor({ state: 'hidden' })
-  await click('Add record')
+  await click('Upload')
   await page.locator('input[multiple]').setInputFiles([pic, { ...pic, name: 'second.png' }])
   await click('Remove repeated photos')
   await page.getByText('1 / 1').waitFor()

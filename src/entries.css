@@ -58,7 +58,7 @@
   line-height: 1.4;
 }
 .entry-summary svg {
-  color: var(--blue);
+  color: var(--brand);
   flex: none;
 }
 .entry-summary div {
@@ -88,7 +88,7 @@
 }
 .entry-actions button.secondary {
   padding: 0 10px;
-  color: var(--blue);
+  color: var(--brand);
 }
 .entry-actions button svg,
 .entry-card button svg {

@@ -8,12 +8,14 @@ export function ProfileSelect({
   value,
   onSelect,
   moving = false,
+  compact = false,
   disabled,
 }: {
   library: Library
   value: string
   onSelect: (id: string) => void
   moving?: boolean
+  compact?: boolean
   disabled?: boolean
 }) {
   return (
@@ -26,7 +28,7 @@ export function ProfileSelect({
         onChange={(e) => onSelect(e.target.value)}
         aria-label={moving ? 'Move to' : 'Records for'}
       >
-        <option value="">Me · {library.user.name}</option>
+        <option value="">{compact ? 'My profile' : 'Me · ' + library.user.name}</option>
         {library.members.map((m) => (
           <option key={m.id} value={m.id}>
             {m.name}

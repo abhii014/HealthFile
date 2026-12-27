@@ -83,7 +83,7 @@
   font-weight: 450;
   font-size: 15px;
   border-radius: 10px;
-  border: 1px solid #dae1ed;
+  border: 1px solid #d6e5dc;
   padding: 10px 12px;
   color: var(--ink);
   resize: vertical;
@@ -93,7 +93,7 @@
   margin-top: 6px;
 }
 .emergency textarea:focus-visible {
-  outline: 3px solid #82acff;
+  outline: 3px solid #66b795;
   outline-offset: 2px;
 }
 .emergency label input,
@@ -215,7 +215,7 @@
   line-height: 1.45;
 }
 .sos-card dd a {
-  color: var(--blue);
+  color: var(--brand);
   text-decoration: none;
   min-height: 36px;
   font-weight: 600;
@@ -235,7 +235,7 @@
 }
 .sos-note svg {
   width: 18px;
-  color: var(--blue);
+  color: var(--brand);
 }
 .sos-card + .sos-note {
   margin-top: 16px;
@@ -263,7 +263,7 @@
   width: 20px;
   height: 20px;
   flex: none;
-  accent-color: var(--blue);
+  accent-color: var(--brand);
 }
 .sos-choices small {
   white-space: pre-wrap;
@@ -275,7 +275,7 @@
   white-space: pre-wrap;
   padding: 15px;
   border-radius: 12px;
-  background: #f3f6fc;
+  background: #f2f8f4;
   font:
     500 14px/1.7 Inter,
     sans-serif;

@@ -42,7 +42,7 @@
   flex-wrap: wrap;
 }
 .bin-controls .secondary {
-  color: var(--blue);
+  color: var(--brand);
   padding: 0 12px;
 }
 .bin-empty {

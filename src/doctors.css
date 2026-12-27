@@ -58,12 +58,12 @@
   overflow-wrap: anywhere;
 }
 .doctor-card:hover {
-  border-color: #a0bcff;
-  box-shadow: 0 4px 14px #26499c10;
+  border-color: #93cdb3;
+  box-shadow: 0 4px 14px #194c3210;
 }
 .doctor-name .avatar {
   background: var(--pale);
-  color: var(--blue);
+  color: var(--brand);
   width: 46px;
   height: 46px;
   text-transform: uppercase;
@@ -106,12 +106,12 @@
 }
 .doctor-summary b {
   margin-right: auto;
-  color: var(--blue);
+  color: var(--brand);
   font-size: 13px;
 }
 .doctor-summary svg,
 .doctor-history button > svg:last-child {
-  color: var(--blue);
+  color: var(--brand);
   width: 17px;
 }
 .directory-back {
@@ -141,7 +141,7 @@
   border-top: 1px solid var(--line);
 }
 .doctor-history button:hover {
-  background: #f6f9ff;
+  background: #f6faf8;
 }
 .doctor-history button:focus-visible {
   outline-offset: -3px;
