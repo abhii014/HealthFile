@@ -19,8 +19,8 @@ const user = {
 let failNextAttempt = true
 const errors = []
 let exchanges = 0
-async function openPhone(device) {
-  const page = await browser.newPage(devices[device])
+async function openPhone(device, userAgent = devices[device].userAgent) {
+  const page = await browser.newPage({ ...devices[device], userAgent })
   page.setDefaultTimeout(10000)
   page.on('pageerror', (e) => errors.push(e.message))
   await page.route('**/*', async (route) => {
@@ -93,7 +93,60 @@ const start = async (page) => {
   await page.getByText('Accept').waitFor()
 }
 const home = (page) => page.getByRole('button', { name: 'Profile menu' }).waitFor()
+async function checkHandoff(device, ua, expected) {
+  const page = await openPhone(device, ua)
+  await page.addInitScript(() => {
+    // Inspect the external link without launching a native app on the test machine.
+    document.addEventListener('click', (e) => {
+      const link = e.target.closest('a')
+      if (link) {
+        e.preventDefault()
+        window.testLink = link.href
+      }
+    })
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        async writeText(value) {
+          if (window.denyCopy) throw new Error('Clipboard blocked')
+          window.testCopy = value
+        },
+      },
+    })
+  })
+  await page.goto(site + '/?from=whatsapp&private=ignored#ignored')
+  await page.getByRole('button', { name: 'Continue with Google' }).waitFor()
+  const link = page.getByRole('link', { name: 'Open in Safari' })
+  assert.equal(await link.count(), expected ? 1 : 0)
+  if (expected) {
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    if (ua.includes('CriOS')) await page.screenshot({ path: 'test-results/safari-choice.png' })
+    await link.tap()
+    await page.getByText(/If Safari didn’t open/).waitFor()
+    assert.equal(
+      await page.evaluate(() => window.testLink),
+      'x-safari-https://gethealthfile.vercel.app/',
+    )
+    const copy = page.getByRole('button', { name: 'Copy link' })
+    await copy.tap()
+    await page.getByText(/Link copied/).waitFor()
+    assert.equal(await page.evaluate(() => window.testCopy), 'https://gethealthfile.vercel.app/')
+    await page.evaluate(() => {
+      window.denyCopy = true
+    })
+    await copy.tap()
+    await page.getByText('https://gethealthfile.vercel.app/', { exact: true }).waitFor()
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    assert.equal(exchanges, 0)
+  }
+  await page.context().close()
+}
 try {
+  const ios = devices['iPhone 13'].userAgent
+  await checkHandoff('iPhone 13', ios.replace(/Version\/[^ ]+/, 'CriOS/150.0.0.0'), true)
+  await checkHandoff('iPhone SE', ios + ' WhatsApp/2.0', true)
+  await checkHandoff('iPhone 13', ios, false)
+  await checkHandoff('Pixel 5', devices['Pixel 5'].userAgent, false)
+  console.log('Safari handoff, clean link, clipboard fallback and unaffected Safari/Android passed')
   const page = await openPhone('iPhone 13')
   const other = await openPhone('iPhone SE')
   await page.goto(site)

@@ -38,6 +38,7 @@ import { Dialog, Logo, Select, StarButton, TypeIcon } from './ui'
 import { RecordDialog } from './Record'
 import { RecycleBin } from './RecycleBin'
 import { EmergencyCard } from './EmergencyCard'
+import { SafariHandoff } from './SafariHandoff'
 import { PasswordReset, type PasswordScreen } from './PasswordReset'
 import { Medicines } from './Medicines'
 import { Doctors } from './Doctors'
@@ -344,6 +345,7 @@ function App() {
       )}
       {cloudMode && googleEnabled && !confirmation && !user && (
         <>
+          <SafariHandoff />
           <button
             type="button"
             className="google-signin"

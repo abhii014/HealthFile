@@ -738,6 +738,44 @@ footer {
 .login h2 {
   margin-left: 28px;
 }
+.safari-handoff {
+  background: var(--pale);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 12px 14px 6px;
+  margin: 0 0 14px;
+  border-radius: 13px;
+}
+.safari-handoff > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+.safari-handoff a,
+.safari-handoff button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  color: #086842;
+  font-weight: 650;
+  text-decoration: none;
+}
+.safari-handoff button svg {
+  width: 15px;
+  height: 15px;
+}
+.safari-handoff [role='status']:not(:empty) {
+  margin-bottom: 7px;
+}
+.safari-handoff span {
+  display: block;
+  overflow-wrap: anywhere;
+  -webkit-user-select: all;
+  user-select: all;
+  font-weight: 600;
+}
 .google-signin {
   width: 100%;
   min-height: 46px;
