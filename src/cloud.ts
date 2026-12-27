@@ -1,5 +1,6 @@
 import { createClient, type User, type SupabaseClient } from '@supabase/supabase-js'
 import { fingerprint } from './duplicates'
+import { cardFields, fieldKeys, type Card } from './emergency'
 import { cleanEntries } from './entries'
 import { localDay, type BinItem, profile, type Doc, type Library, type Member } from './api'
 
@@ -461,6 +462,47 @@ export function connectCloud(config: { url: string; key: string }) {
     }
     const uid = (await client.auth.getSession()).data.session?.user.id
     if (!uid || uid !== profile) return sessionChanged()
+    const emergency = path.match(/^emergency(?:\/([a-f0-9-]{36}))?$/)
+    if (emergency) {
+      const memberId = emergency[1] || null
+      const cards = client.from('healthfile_emergency_cards')
+      const fields = ['updated_at', ...fieldKeys].join(',')
+      if (method === 'GET') {
+        const read = cards.select(fields).eq('owner_id', uid)
+        const result = await (
+          memberId ? read.eq('member_id', memberId) : read.is('member_id', null)
+        ).maybeSingle()
+        if (result.error)
+          throw Error('Could not load the emergency card. Check your connection and retry.')
+        return result.data
+      }
+      const card = body as Card
+      if (method === 'POST') {
+        const saved = await cards
+          .insert({ ...cardFields(card), member_id: memberId })
+          .select(fields)
+          .single()
+        if (saved.error)
+          throw Error(
+            saved.error.code === '23505'
+              ? 'A card already exists. Reopen it to see the latest details.'
+              : 'Could not save your card. Check your connection and retry.',
+          )
+        return saved.data
+      }
+      if ((method === 'PATCH' || method === 'DELETE') && card.updated_at) {
+        const change = (method === 'PATCH' ? cards.update(cardFields(card)) : cards.delete())
+          .eq('owner_id', uid)
+          .eq('updated_at', card.updated_at)
+        const result = await (memberId ? change.eq('member_id', memberId) : change.is('member_id', null))
+          .select(method === 'DELETE' ? 'updated_at' : fields)
+          .single()
+        if (result.error)
+          throw Error('Could not change this card. Reopen it to check for changes and retry.')
+        return method === 'DELETE' ? null : result.data
+      }
+      throw Error('Unsupported emergency card change.')
+    }
     const member = path.match(/^members(?:\/([a-f0-9-]{36}))?$/)
     if (member) {
       const id = member[1]
@@ -479,7 +521,7 @@ export function connectCloud(config: { url: string; key: string }) {
       if (result.error?.code === '23505') throw Error('Use a different name for each family profile.')
       if (result.error?.code === '23503')
         throw Error(
-          'Check this profile’s Recycle Bin. Restore and move any remaining records, or wait for permanent deletion to finish.',
+          'Check this profile’s Emergency Health Card and Recycle Bin. Remove the card and move or permanently delete remaining records before removing the profile.',
         )
       return checked(result)
     }

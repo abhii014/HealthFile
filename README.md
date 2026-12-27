@@ -37,6 +37,14 @@ The production Site URL is `https://gethealthfile.vercel.app`. The default Supab
 
 The [built-in Supabase sender](https://supabase.com/docs/guides/auth/auth-smtp) is restricted to team addresses and a shared limit of two messages per hour. To deliver resets to ordinary users, configure a dedicated sender in [HealthFile SMTP settings](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/smtp). Keep its credentials in the dashboard. Disable email link tracking and test with a fictional account at an inbox you control.
 
+## Emergency Health Card
+
+Select the profile first and tap **SOS** beside the account menu. Fill in only the fictional details you want to keep. The card is separate from prescription history and never auto-fills current medications. Anyone signed into the same account can open the cards for that family. The hosted app needs a connection to load a saved card.
+
+Choose **Create QR**, select specific details, then **Preview QR**. Review the exact text before choosing **Generate QR**. HealthFile creates the image on the device. The code includes a self-reported label and the update date alongside selected values. It contains no archive link, login token or other automatically included account details. The summary is limited to 640 UTF-8 bytes to keep the code readable. Choose fewer fields if it is too long.
+
+Anyone with a copy can read it offline. A saved code cannot be revoked or updated. Replace old copies after changes. **Remove card** permanently removes the saved card without affecting prescriptions, and bypasses the Recycle Bin. Remove a family member’s card before deleting that profile.
+
 ## Recycle Bin
 
 **Delete record → Move to bin** hides a whole record from lists, search, Doctors and My Medicines. Select the same family profile and choose **Profile menu → Recycle Bin → Restore** within 30 days. Files, dates, stars and saved details return together. The bin still uses storage. **Delete forever** closes recovery immediately after confirmation. Single-photo removal, local account deletion and discarding a temporary demo bypass the bin. Records permanently erased before this feature cannot be recovered here.

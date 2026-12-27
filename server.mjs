@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { samples, kinds } from './samples.mjs'
 import { cloudConfig } from './supabase-config.mjs'
 import { cleanEntries } from './src/entries.ts'
+import { cardFields } from './src/emergency.ts'
 
 const hashPassword = promisify(scrypt)
 const root = fileURLToPath(new URL('.', import.meta.url))
@@ -90,6 +91,11 @@ export function app(database, cloud = null) {
     id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users ON DELETE CASCADE,
     name TEXT NOT NULL COLLATE NOCASE, relationship TEXT NOT NULL, UNIQUE(owner,name)
   )`)
+  db.exec(`CREATE TABLE IF NOT EXISTS emergency_cards(
+    owner TEXT NOT NULL REFERENCES users ON DELETE CASCADE,
+    member TEXT REFERENCES members(id), updated_at TEXT NOT NULL, details TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS emergency_profile ON emergency_cards(owner,ifnull(member,''));`)
   if (!get("SELECT 1 FROM pragma_table_info('records') WHERE name='member_id'"))
     db.exec('ALTER TABLE records ADD COLUMN member_id TEXT REFERENCES members(id)')
   db.exec('CREATE INDEX IF NOT EXISTS records_member ON records(owner,member_id)')
@@ -249,6 +255,53 @@ export function app(database, cloud = null) {
       if (!user || user.id !== req.headers['x-profile'])
         fail('Your profile changed. Please sign in again.', 401)
       const uid = user.id
+      const emergency = path.match(/^\/api\/emergency(?:\/([a-f0-9-]{36}))?$/)
+      if (emergency) {
+        const input = method === 'GET' ? {} : await json(req)
+        const person = memberId(emergency[1] || null)
+        const current = get(
+          'SELECT updated_at,details FROM emergency_cards WHERE owner=? AND member IS ?',
+          uid,
+          person,
+        )
+        if (method === 'GET')
+          return send(
+            current ? { ...JSON.parse(current.details), updated_at: current.updated_at } : null,
+          )
+        if (method === 'POST' ? current : !current || current.updated_at !== input.updated_at)
+          fail('Card changed. Reopen the emergency card and retry.', 409)
+        if (method === 'DELETE') {
+          run('DELETE FROM emergency_cards WHERE owner=? AND member IS ?', uid, person)
+          return send(null)
+        }
+        if (!['POST', 'PATCH'].includes(method)) fail('Unsupported card action.', 405)
+        let fields
+        try {
+          fields = cardFields(input)
+        } catch (e) {
+          fail(e.message)
+        }
+        const updated_at = new Date(
+          Math.max(Date.now(), current ? Date.parse(current.updated_at) + 1 : 0),
+        ).toISOString()
+        if (current)
+          run(
+            'UPDATE emergency_cards SET details=?,updated_at=? WHERE owner=? AND member IS ?',
+            JSON.stringify(fields),
+            updated_at,
+            uid,
+            person,
+          )
+        else
+          run(
+            'INSERT INTO emergency_cards(owner,member,updated_at,details) VALUES(?,?,?,?)',
+            uid,
+            person,
+            updated_at,
+            JSON.stringify(fields),
+          )
+        return send({ ...fields, updated_at })
+      }
       if (path === '/api/bin' && method === 'GET') {
         clearBin()
         return send(
@@ -309,6 +362,8 @@ export function app(database, cloud = null) {
           const id = memberId(member[1])
           if (get('SELECT 1 FROM records WHERE owner=? AND member_id=?', uid, id))
             fail('Move all records out of this profile and check its Recycle Bin first.', 409)
+          if (get('SELECT 1 FROM emergency_cards WHERE owner=? AND member=?', uid, id))
+            fail('Remove this profile’s Emergency Health Card first.', 409)
           run('DELETE FROM members WHERE owner=? AND id=?', uid, id)
           return send({ id })
         }

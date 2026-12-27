@@ -31,10 +31,12 @@ import {
   MailCheck,
   Stethoscope,
   Pill,
+  HeartPulse,
 } from 'lucide-react'
 import { Dialog, Logo, Select, StarButton, TypeIcon } from './ui'
 import { RecordDialog } from './Record'
 import { RecycleBin } from './RecycleBin'
+import { EmergencyCard } from './EmergencyCard'
 import { PasswordReset, type PasswordScreen } from './PasswordReset'
 import { Medicines } from './Medicines'
 import { Doctors } from './Doctors'
@@ -54,6 +56,7 @@ import {
 } from './api'
 import './style.css'
 import './mobile.css'
+import './emergency.css'
 
 const tabs = ['My records', 'Starred', 'Needs details', 'Doctors', 'My Medicines']
 const medicinesTab = tabs.indexOf('My Medicines')
@@ -64,6 +67,7 @@ type Panel =
   | 'account'
   | 'family'
   | 'bin'
+  | 'emergency'
   | 'move'
   | 'filters'
   | 'add'
@@ -597,56 +601,66 @@ function App() {
               )
             })}
           </nav>
-          <div className="pop">
+          <div className="account-tools">
             <button
-              className="profile"
-              aria-label="Profile menu"
-              aria-expanded={menu === 'profile'}
-              onClick={() => toggle('profile')}
+              className="sos-button"
+              aria-label="Emergency Health Card"
+              title="Emergency Health Card"
+              onClick={() => open('emergency')}
             >
-              {avatar}
-              <span>
-                {user.name}
-                <small>
-                  {cloudMode ? 'Supabase cloud' : user.email ? 'Local account' : 'Demo profile'}
-                </small>
-              </span>
-              <ChevronDown size={16} />
+              <HeartPulse aria-hidden="true" /> SOS<span> card</span>
             </button>
-            {menu === 'profile' && (
-              <div className="menu">
-                <button onClick={() => open('bin')}>
-                  <Trash2 /> Recycle Bin
-                </button>
-                <button onClick={() => open('family')}>
-                  <UsersRound />
-                  Family profiles
-                </button>
-                <button
-                  onClick={() => {
-                    setName(user.name)
-                    open('account')
-                  }}
-                >
-                  <UserRound />
-                  Profile settings
-                </button>
-                {!cloudMode && (
-                  <button onClick={() => open('signup')}>
-                    <UserPlus />
-                    Create account
+            <div className="pop">
+              <button
+                className="profile"
+                aria-label="Profile menu"
+                aria-expanded={menu === 'profile'}
+                onClick={() => toggle('profile')}
+              >
+                {avatar}
+                <span>
+                  {user.name}
+                  <small>
+                    {cloudMode ? 'Supabase cloud' : user.email ? 'Local account' : 'Demo profile'}
+                  </small>
+                </span>
+                <ChevronDown size={16} />
+              </button>
+              {menu === 'profile' && (
+                <div className="menu">
+                  <button onClick={() => open('bin')}>
+                    <Trash2 /> Recycle Bin
                   </button>
-                )}
-                <button onClick={() => open('signin')}>
-                  <ArrowLeft />
-                  Switch account
-                </button>
-                <button onClick={() => open('signout')}>
-                  <LogOut />
-                  Sign out
-                </button>
-              </div>
-            )}
+                  <button onClick={() => open('family')}>
+                    <UsersRound />
+                    Family profiles
+                  </button>
+                  <button
+                    onClick={() => {
+                      setName(user.name)
+                      open('account')
+                    }}
+                  >
+                    <UserRound />
+                    Profile settings
+                  </button>
+                  {!cloudMode && (
+                    <button onClick={() => open('signup')}>
+                      <UserPlus />
+                      Create account
+                    </button>
+                  )}
+                  <button onClick={() => open('signin')}>
+                    <ArrowLeft />
+                    Switch account
+                  </button>
+                  <button onClick={() => open('signout')}>
+                    <LogOut />
+                    Sign out
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </header>
@@ -989,6 +1003,17 @@ function App() {
         </footer>
       </main>
       {toastEl}
+      {panel === 'emergency' && (
+        <EmergencyCard
+          key={user.id + active}
+          member={member}
+          close={() => open('')}
+          removed={() => {
+            open('')
+            notify('Emergency card removed')
+          }}
+        />
+      )}
       {panel === 'bin' && (
         <RecycleBin
           member={member}

@@ -1,6 +1,7 @@
 // Exercise the real SDK and browser UI against fictional HTTP responses.
 // No live user account, verification mail or cloud documents are created.
 import { chromium } from 'playwright'
+import jsQR from 'jsqr'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
 import { app } from '../server.mjs'
@@ -141,6 +142,7 @@ const scanner = createScanner(
   },
 )
 const click = (name, scope = page) => scope.getByRole('button', { name, exact: true }).click()
+let emergency = null
 let row = null,
   original = false
 let directSignup = true,
@@ -274,6 +276,26 @@ await page.route(cloud.url + '/**', async (route) => {
   if (path === '/auth/v1/token') return send(session)
   if (path === '/auth/v1/user') return send(user)
   if (path === '/auth/v1/logout') return send({})
+  if (path === '/rest/v1/healthfile_emergency_cards') {
+    const params = new URL(req.url()).searchParams
+    if (method === 'POST') {
+      emergency = { ...req.postDataJSON(), updated_at: '2026-01-01T12:00:00Z' }
+      return send(emergency)
+    }
+    const match =
+      params.get('owner_id') === 'eq.' + user.id &&
+      params.get('member_id') === (emergency?.member_id ? 'eq.' + emergency.member_id : 'is.null')
+    if (method === 'GET') return send(emergency && match ? [emergency] : [])
+    if (!match || params.get('updated_at') !== 'eq.' + emergency.updated_at) return send(null)
+    if (method === 'PATCH') {
+      emergency = { ...emergency, ...req.postDataJSON(), updated_at: '2026-02-01T12:00:00Z' }
+      return send(emergency)
+    }
+    if (method === 'DELETE') {
+      emergency = null
+      return send({ updated_at: '2026-02-01T12:00:00Z' })
+    }
+  }
   if (path === '/rest/v1/healthfile_members') {
     if (method === 'POST') {
       member = { id: '55555555-5555-4555-8555-555555555555', ...req.postDataJSON() }
@@ -490,6 +512,68 @@ try {
     await page.waitForFunction(() => history.state?.healthFileLayer)
     await page.evaluate(() => history.back())
   }
+  await click('Emergency Health Card')
+  const cardDialog = page.getByRole('dialog')
+  const cardField = (name) => cardDialog.getByLabel(name, { exact: true })
+  await cardField('Name on card').fill('Demo Person')
+  await cardField('Blood group').selectOption('O+')
+  await cardField('Known allergies').fill('Demo pollen')
+  await cardField('Medical conditions').fill('Sample condition')
+  await cardField('Current medications').fill('Sample medicine')
+  await cardField('Contact name').fill('Demo parent')
+  await cardField('Phone number').fill('+91 00000 00000')
+  await cardField('Insurer').fill('Demo insurance')
+  await cardField('Policy number').fill('PRIVATE-123')
+  await click('Save card')
+  await click('Edit', cardDialog)
+  await cardField('Known allergies').fill('Pollen • पराग')
+  await click('Save card')
+  await cardDialog.getByText('Pollen • पराग').waitFor()
+  await page.screenshot({ path: 'test-results/sos-card.png' })
+  await click('Close')
+  await click('Emergency Health Card')
+  await click('Create QR')
+  assert(await page.getByRole('button', { name: 'Preview QR' }).isDisabled())
+  for (const label of ['Blood group', 'Known allergies', 'Emergency contact'])
+    await cardField(label).check()
+  await click('Preview QR')
+  const summary = await cardDialog.locator('pre').textContent()
+  assert.equal(
+    summary,
+    'HealthFile • Emergency card\nSelf-reported • 2026-02-01 UTC\nBlood group — O+\nKnown allergies — Pollen • पराग\nEmergency contact — Demo parent · +91 00000 00000',
+  )
+  await click('Generate QR')
+  const [download] = await Promise.all([page.waitForEvent('download'), click('Save QR')])
+  const png = await readFile(await download.path())
+  const decoded = await page.evaluate(async (b64) => {
+    const pic = new Image()
+    pic.src = 'data:image/png;base64,' + b64
+    await pic.decode()
+    const c = document.createElement('canvas')
+    c.width = pic.width
+    c.height = pic.height
+    const ctx = c.getContext('2d')
+    ctx.drawImage(pic, 0, 0)
+    const bytes = ctx.getImageData(0, 0, c.width, c.height).data
+    let encoded = ''
+    for (let i = 0; i < bytes.length; i += 16384)
+      encoded += String.fromCharCode(...bytes.subarray(i, i + 16384))
+    return { pixels: btoa(encoded), w: c.width, h: c.height }
+  }, png.toString('base64'))
+  const result = jsQR(new Uint8ClampedArray(Buffer.from(decoded.pixels, 'base64')), decoded.w, decoded.h)
+  assert.equal(result?.data, summary)
+  await page.setViewportSize({ width: 320, height: 640 })
+  assert(await cardDialog.evaluate((el) => el.scrollWidth <= el.clientWidth))
+  await page.screenshot({ path: 'test-results/sos-qr.png' })
+  await back()
+  await click('Create QR')
+  assert.equal(await cardDialog.locator('input:checked').count(), 0)
+  await click('Back', cardDialog)
+  await click('Close')
+  await page.setViewportSize({ width: 390, height: 844 })
+  console.log(
+    'Passed emergency card save, edit, opt-in, preview and independent decoding of the downloaded multilingual QR.',
+  )
   await click('Doctors')
   await back()
   await page.getByRole('button', { name: 'Scan document', exact: true }).waitFor()
@@ -870,6 +954,9 @@ try {
   await page.getByLabel('Relationship (optional)').fill('Sister')
   await click('Create profile')
   await page.getByRole('heading', { name: 'Family records' }).waitFor()
+  await click('Emergency Health Card')
+  assert.equal(await cardField('Name on card').inputValue(), '')
+  await click('Cancel')
   await click('Scan document')
   const optIn = page.getByRole('checkbox', { name: /Auto-fill with Groq AI/ })
   assert.equal(await optIn.isChecked(), false)
