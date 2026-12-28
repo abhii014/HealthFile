@@ -462,6 +462,42 @@ export function connectCloud(config: { url: string; key: string }) {
     }
     const uid = (await client.auth.getSession()).data.session?.user.id
     if (!uid || uid !== profile) return sessionChanged()
+    if (path === 'reminders') {
+      const table = 'healthfile_reminders'
+      if (method === 'GET') {
+        const result = await client
+          .from(table)
+          .select('record_id,slot,start_on,end_on,times,zone')
+          .eq('owner_id', uid)
+        return checked(result)
+      }
+      if (method === 'DELETE') {
+        const result = await client
+          .from(table)
+          .delete()
+          .eq('owner_id', uid)
+          .eq('record_id', data.record_id)
+          .eq('slot', data.slot)
+        if (result.error) throw Error('Could not stop alerts. Please try again.')
+        return null
+      }
+      if (method === 'POST') {
+        const result = await client.rpc('healthfile_save_reminder', {
+          record_key: data.record_id,
+          person_key: data.member_id,
+          entry_index: data.slot,
+          expected: data.entry,
+          first_day: data.start_on,
+          last_day: data.end_on,
+          timezone_name: data.zone,
+          clock_times: data.times,
+          push_url: data.endpoint,
+        })
+        if (result.error)
+          throw Error('Reminder not saved. Refresh the prescription, check your dates and try again.')
+        return null
+      }
+    }
     const emergency = path.match(/^emergency(?:\/([a-f0-9-]{36}))?$/)
     if (emergency) {
       const memberId = emergency[1] || null

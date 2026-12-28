@@ -337,6 +337,25 @@ function App() {
       setCooldown(60)
     })
   }
+  useEffect(() => {
+    if (!user || recovery) return
+    function show() {
+      if (document.querySelector('dialog[open]')) {
+        notify('Open My Medicines to check your reminders.')
+        return
+      }
+      navigate(medicinesTab)
+    }
+    if (location.hash === '#medicines') {
+      history.replaceState(history.state, '', location.pathname + location.search)
+      show()
+    }
+    const receive = (event: MessageEvent) => {
+      if (event.data === 'open-medicines' && event.origin === location.origin) show()
+    }
+    navigator.serviceWorker?.addEventListener('message', receive)
+    return () => navigator.serviceWorker?.removeEventListener('message', receive)
+  }, [user?.id, recovery])
   const authForm = (
     <form key={panel === 'signup' ? 'signup' : 'signin'} className="pad authform" onSubmit={auth}>
       {cloudMode && !confirmation && (
@@ -750,7 +769,11 @@ function App() {
               </p>
             )}
             <Medicines
-              key={active}
+              key={user.id + active}
+              library={lib}
+              memberId={active}
+              choose={switchMember}
+              profileName={member?.name || user.name}
               records={rows}
               view={(doc) => open('view', doc)}
               add={() => open('scan')}

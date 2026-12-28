@@ -142,6 +142,7 @@ const scanner = createScanner(
   },
 )
 const click = (name, scope = page) => scope.getByRole('button', { name, exact: true }).click()
+let reminder = null
 let emergency = null
 let row = null,
   original = false
@@ -276,6 +277,31 @@ await page.route(cloud.url + '/**', async (route) => {
   if (path === '/auth/v1/token') return send(session)
   if (path === '/auth/v1/user') return send(user)
   if (path === '/auth/v1/logout') return send({})
+  if (path === '/rest/v1/healthfile_reminders') {
+    if (method === 'DELETE') {
+      assert.equal(new URL(req.url()).searchParams.get('record_id'), 'eq.' + row.id)
+      assert.equal(new URL(req.url()).searchParams.get('slot'), 'eq.0')
+      reminder = null
+    }
+    return send(reminder ? [reminder] : [])
+  }
+  if (path === '/rest/v1/rpc/healthfile_save_reminder') {
+    const d = req.postDataJSON()
+    assert.equal(d.record_key, row.id)
+    assert.equal(d.person_key, member.id)
+    assert.equal(d.entry_index, 0)
+    assert.equal(d.push_url, 'https://fcm.googleapis.com/fcm/send/fixture')
+    assert.deepEqual(d.expected, row.entries[0])
+    reminder = {
+      record_id: d.record_key,
+      slot: d.entry_index,
+      zone: d.timezone_name,
+      start_on: d.first_day,
+      end_on: d.last_day,
+      times: d.clock_times,
+    }
+    return send(null)
+  }
   if (path === '/rest/v1/healthfile_emergency_cards') {
     const params = new URL(req.url()).searchParams
     if (method === 'POST') {
@@ -1086,6 +1112,71 @@ try {
   assert.equal(await medicine.count(), 1)
   assert.match(await medicine.innerText(), /After breakfast/)
   assert.doesNotMatch(await medicine.innerText(), /Demo marker/)
+  assert.equal(reminder, null)
+  await page.evaluate(() => {
+    Object.defineProperty(Notification, 'permission', {
+      configurable: true,
+      get: () => (window.allowed ? 'granted' : 'default'),
+    })
+    Notification.requestPermission = async () => (window.allowed ? 'granted' : 'denied')
+    ServiceWorkerRegistration.prototype.showNotification = async (title, options) => {
+      window.testNotice = { title, ...options }
+    }
+    PushManager.prototype.getSubscription = async () => null
+    PushManager.prototype.subscribe = async (options) => {
+      if (!options.userVisibleOnly || !options.applicationServerKey) throw new Error('Bad push settings')
+      return { endpoint: 'https://fcm.googleapis.com/fcm/send/fixture' }
+    }
+  })
+  await click('Set reminder')
+  const reminderDialog = page.getByRole('dialog', { name: 'Set reminder' })
+  await reminderDialog.getByText('DemoMed A').waitFor()
+  const confirmSchedule = page.getByLabel(/I checked the prescription/)
+  assert(await page.getByRole('button', { name: 'Enable reminders' }).isDisabled())
+  await page.getByLabel('Reminder time 1').fill('09:00')
+  await page.getByLabel('Until I stop').check()
+  await confirmSchedule.check()
+  await click('Add time')
+  assert(!(await confirmSchedule.isChecked()))
+  await page.getByLabel('Reminder time 2').fill('09:00')
+  await confirmSchedule.check()
+  await click('Enable reminders')
+  await page.getByText('Choose different times for each reminder.').waitFor()
+  await page.getByLabel('Reminder time 2').fill('19:30')
+  await confirmSchedule.check()
+  await page.setViewportSize({ width: 320, height: 640 })
+  assert(await reminderDialog.evaluate((d) => d.scrollWidth <= d.clientWidth))
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.screenshot({ path: 'test-results/schedule.png' })
+  await click('Enable reminders')
+  await page.getByText(/Notification permission is required/).waitFor()
+  assert.equal(reminder, null)
+  await page.evaluate(() => (window.allowed = true))
+  await click('Enable reminders')
+  await page.getByText(/Reminder saved for this device/).waitFor()
+  assert.deepEqual(reminder.times, ['09:00', '19:30'])
+  await page.screenshot({ path: 'test-results/reminder-saved.png' })
+  await click('Test notification')
+  await page.getByText(/Test notification requested/).waitFor()
+  assert.doesNotMatch(JSON.stringify(await page.evaluate(() => window.testNotice)), /DemoMed|Mira/)
+  await profile.selectOption('')
+  await page.getByText('No saved medicines yet').waitFor()
+  await page.getByText('Other profiles with reminders').waitFor()
+  await click(member.name)
+  await click('Edit reminder')
+  await click('Remove time 2')
+  await confirmSchedule.check()
+  await click('Save changes')
+  await page.getByText(/Reminder saved for this device/).waitFor()
+  assert.deepEqual(reminder.times, ['09:00'])
+  await click('Edit reminder')
+  await click('Stop reminders')
+  await click('Confirm stop')
+  await page.getByText('Reminders stopped for this medicine.').waitFor()
+  assert.equal(reminder, null)
+  console.log(
+    'Passed opt-in, duplicate times, denial, device registration, edit, profile switch and stop.',
+  )
   await page.getByLabel('Search medicines').fill('Unknown')
   await page.getByText('No matching medicines').waitFor()
   await click('Clear search')

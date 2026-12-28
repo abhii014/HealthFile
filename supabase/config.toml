@@ -13,3 +13,7 @@ verify_jwt = true
 [functions.clean-bin]
 # This worker authenticates a single-use scheduler ticket instead of a user JWT.
 verify_jwt = false
+
+[functions.medicine-reminders]
+# The scheduler supplies a one-time batch ticket.
+verify_jwt = false

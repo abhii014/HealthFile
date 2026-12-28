@@ -13,6 +13,12 @@ await build({
   build: { outDir, emptyOutDir: true },
 })
 await mkdir(outDir + '/.well-known', { recursive: true })
-for (const name of ['mark.svg', 'archive.svg', 'manifest.webmanifest', '.well-known/assetlinks.json'])
+for (const name of [
+  'mark.svg',
+  'reminders.js',
+  'archive.svg',
+  'manifest.webmanifest',
+  '.well-known/assetlinks.json',
+])
   await copyFile('public/' + name, outDir + '/' + name)
 await copyOcrAssets(outDir)

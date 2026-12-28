@@ -50,3 +50,145 @@
     padding: 16px 16px 8px;
   }
 }
+.medicine-reminder {
+  margin-top: auto;
+  display: grid;
+  gap: 10px;
+}
+.medicine-reminder > div,
+.reminder-summary {
+  background: var(--pale);
+  color: var(--ink);
+  padding: 14px;
+  border-radius: 14px;
+  line-height: 1.5;
+}
+.medicine-reminder small {
+  display: block;
+  margin-top: 4px;
+  line-height: 1.45;
+}
+.medicine-reminder .secondary {
+  color: var(--brand);
+  min-height: 45px;
+}
+.medicine-reminder + .medicine-source {
+  margin-top: 0;
+}
+.reminder-summary {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+.reminder-summary svg {
+  color: var(--brand);
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+.reminder-summary h3 {
+  margin: 2px 0;
+}
+.reminder-summary p {
+  font-size: 13px;
+}
+.reminder-form fieldset {
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  margin-top: 16px;
+}
+.reminder-form legend {
+  padding: 0;
+  font-size: 16px;
+  font-family: var(--head);
+  font-weight: 750;
+  margin-bottom: 5px;
+}
+.reminder-form .hint {
+  margin: 4px 0 10px;
+}
+.reminder-times {
+  display: grid;
+  gap: 8px;
+}
+.reminder-times > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.reminder-form input[type='time'],
+.reminder-form input[type='date'] {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 46px;
+  padding: 8px 10px;
+  font-size: 16px;
+  appearance: none;
+  text-align: left;
+}
+.reminder-form input::-webkit-date-and-time-value {
+  min-height: 20px;
+  text-align: left;
+}
+.reminder-times .icon {
+  flex-shrink: 0;
+}
+.reminder-form .link {
+  min-height: 44px;
+}
+.reminder-dates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(152px, 100%), 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+.reminder-dates label {
+  min-width: 0;
+  margin: 0;
+}
+.reminder-form .reminder-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  margin: 6px 0;
+  padding: 8px 0;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.reminder-form .reminder-check input {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--brand);
+  margin: 0;
+}
+.reminder-form > .primary {
+  margin-top: 8px;
+}
+.reminder-form > p {
+  margin: 14px 0;
+  line-height: 1.5;
+}
+.reminder-other {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  padding: 6px 14px;
+  margin-bottom: 12px;
+  border-radius: 14px;
+  background: var(--pale);
+  font-size: 13px;
+}
+.reminder-other span,
+.reminder-other button {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 40px;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
