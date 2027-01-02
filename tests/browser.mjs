@@ -151,10 +151,23 @@ try {
   await memberSelect.selectOption('')
   await button('General consultation').waitFor()
   await click('Complete blood count')
-  await page.locator('canvas').waitFor()
+  const pdfPage = dialog.locator('canvas:visible')
+  const checkPrintedPage = async () =>
+    assert.ok(
+      await pdfPage.evaluate((canvas) => {
+        const { width, height } = canvas
+        const pixels = canvas.getContext('2d').getImageData(0, height / 3, width, height / 3).data
+        return pixels.some((value, i) => i % 4 === 0 && value < 100 && pixels[i + 3] === 255)
+      }),
+      'PDF page should have visible text in the body',
+    )
+  await checkPrintedPage()
+  const firstPage = await pdfPage.elementHandle()
   await shot('mobile-detail')
   await click('Next page')
   await page.getByText('2 / 2').waitFor()
+  await firstPage.waitForElementState('hidden')
+  await checkPrintedPage()
   await click('Zoom in')
   await click('Download original')
   const [download] = await Promise.all([page.waitForEvent('download'), click('Download')])

@@ -108,9 +108,11 @@ export async function readPages(files: Source[]) {
   try {
     for (const [source, { blob, angle }] of files.entries()) {
       if (blob.type === 'application/pdf') {
-        const pdf = await import('pdfjs-dist')
+        // Use the same compatibility build for the canvas renderer and its worker
+        // on phones without newer JavaScript APIs. No interactive PDF viewer.
+        const pdf = await import('pdfjs-dist/legacy/build/pdf.mjs')
         pdf.GlobalWorkerOptions.workerSrc = (
-          await import('pdfjs-dist/build/pdf.worker.min.mjs?url')
+          await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')
         ).default
         const task = pdf.getDocument({ data: await blob.arrayBuffer(), useSystemFonts: true })
         dispose.push(() => void task.destroy())
