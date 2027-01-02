@@ -79,7 +79,10 @@ test('Trial inbox proof protects archives, originals and stale sessions', async 
   assert.equal(await ready(), false)
   await login(uid, prior)
   assert.equal(await ready(), false)
-  await pg.exec(`reset role; insert into auth.sessions(id,user_id) values ('${fresh}','${uid}')`)
+  // Model a later sign-in even when two test transactions share a clock tick.
+  await pg.exec(`reset role; insert into auth.sessions(id,user_id,created_at)
+    select '${fresh}',owner_id,verified_at + interval '1 second'
+    from healthfile_verification.trial_accounts where owner_id='${uid}'`)
   await login(uid, fresh)
   assert.equal(await ready(), true)
   for (const table of tables) assert.equal(await value(`(select count(*)::int from ${table})`), 1)
