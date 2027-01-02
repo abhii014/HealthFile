@@ -17,6 +17,7 @@ function scanRequest(body = jpeg, headers = {}) {
 test('Edge scan validates sign-in and inputs before any inference', async () => {
   let authCalls = 0
   const scan = createScanner(config, async (url, opts) => {
+    if (url === config.url + '/rest/v1/rpc/healthfile_email_ready') return Response.json(true)
     authCalls++
     assert.equal(url, config.url + '/auth/v1/user')
     assert.equal(opts.headers.apikey, config.anonKey)
@@ -38,6 +39,12 @@ test('Edge scan validates sign-in and inputs before any inference', async () => 
     Response.json({ id: 'anon', role: 'authenticated', is_anonymous: true }),
   )
   assert.equal((await anon(scanRequest())).status, 403)
+  const pending = createScanner(config, async (url) => {
+    if (url === config.url + '/auth/v1/user') return Response.json({ id: 'abc', role: 'authenticated' })
+    assert.equal(url, config.url + '/rest/v1/rpc/healthfile_email_ready')
+    return Response.json(false)
+  })
+  assert.equal((await pending(scanRequest())).status, 403)
   assert.equal((await createScanner({})(scanRequest())).status, 503)
 })
 
@@ -45,6 +52,7 @@ test('Only the rendered page and fixed prompt go to Groq. Errors expose no raw d
   let calls = 0
   const scan = createScanner(config, async (url, opts) => {
     if (url === config.url + '/auth/v1/user') return Response.json({ id: 'u', role: 'authenticated' })
+    if (url === config.url + '/rest/v1/rpc/healthfile_email_ready') return Response.json(true)
     calls++
     assert.equal(url, 'https://api.groq.com/openai/v1/chat/completions')
     assert.equal(opts.headers.Authorization, 'Bearer ' + config.groqKey)

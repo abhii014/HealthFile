@@ -88,6 +88,8 @@ let googleExchanges = 0
 const scanner = createScanner(
   { url: cloud.url, anonKey: 'public-test', groqKey: 'test-only' },
   async (endpoint, options) => {
+    if (endpoint === cloud.url + '/rest/v1/rpc/healthfile_email_ready')
+      return Response.json(!verificationRequired)
     if (endpoint === cloud.url + '/auth/v1/user') {
       if (options.headers.authorization !== 'Bearer fake-for-test-only')
         return new Response(null, { status: 401 })
@@ -149,6 +151,8 @@ let row = null,
 let directSignup = true,
   confirmed = false,
   resendCount = 0
+let verificationRequired = false
+let completions = 0
 const session = {
   user,
   expires_in: 3600,
@@ -172,6 +176,13 @@ await page.route(cloud.url + '/**', async (route) => {
     method = req.method()
   const send = (json) => route.fulfill({ json, headers: { 'access-control-allow-origin': url } })
   if (path === '/auth/v1/settings') return send({ external: { email: true, google: googleEnabled } })
+  if (path === '/rest/v1/rpc/healthfile_email_ready') return send(!verificationRequired)
+  if (path === '/rest/v1/rpc/healthfile_finish_verification') {
+    assert.equal(passwordChanges, 1)
+    completions++
+    verificationRequired = false
+    return send(true)
+  }
   if (path === '/auth/v1/authorize') {
     const params = new URL(req.url()).searchParams
     if (
@@ -478,6 +489,7 @@ try {
   await click('Update password')
   await page.getByText('Password updated').waitFor()
   assert.equal(passwordChanges, 1)
+  assert.equal(completions, 1)
   assert.equal(libraryRequests, 0)
   await click('Sign in')
   await page.reload()
@@ -492,9 +504,14 @@ try {
   await click('Create account')
   await page.getByText('Your archive is ready').waitFor()
   assert.equal(resendCount, 0)
-  await click('Profile menu')
-  await click('Sign out')
-  await click('Sign out', page.getByRole('dialog'))
+  verificationRequired = true
+  const readsBeforeReload = libraryRequests
+  await page.reload()
+  await page.getByText('Verify your email', { exact: true }).waitFor()
+  assert.equal(resetRequests, 3)
+  assert.equal(libraryRequests, readsBeforeReload)
+  await click('Back to sign in')
+  verificationRequired = false
   confirmed = true
   await fill()
   await click('Sign in')
@@ -502,7 +519,21 @@ try {
   await click('Profile menu')
   await click('Sign out')
   await click('Sign out', page.getByRole('dialog'))
-  // Older pending accounts and projects that require confirmation still have a recovery path.
+  // Auto-confirmed trial accounts never load an archive while waiting for inbox proof.
+  verificationRequired = true
+  const readsBefore = libraryRequests
+  await fill()
+  await click('Sign in')
+  await page.getByText('Verify your email', { exact: true }).waitFor()
+  assert.equal(resetRequests, 3)
+  assert.equal(libraryRequests, readsBefore)
+  await click('Send verification link')
+  await page.getByText('Reset link requested').waitFor()
+  assert.equal(resetRequests, 4)
+  assert.equal(libraryRequests, readsBefore)
+  await click('Back to sign in')
+  verificationRequired = false
+  // New accounts rely on Supabase confirmation before the first login.
   directSignup = false
   confirmed = false
   await click('Create a cloud account')

@@ -159,6 +159,14 @@ export function createScanner(config: Config, request: typeof fetch = fetch) {
       if (!auth.ok) return error(401)
       const user = await auth.json()
       if (!user?.id || user.is_anonymous || user.role !== 'authenticated') return error(403)
+      const ready = await request(config.url + '/rest/v1/rpc/healthfile_email_ready', {
+        method: 'POST',
+        headers: { apikey: config.anonKey, authorization, 'Content-Type': 'application/json' },
+        body: '{}',
+        signal: AbortSignal.timeout(5000),
+        redirect: 'error',
+      })
+      if (!ready.ok || (await ready.json()) !== true) return error(403)
       const image = await jpeg(req)
       if (!image) return error(400)
       const now = Date.now()

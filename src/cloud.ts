@@ -87,7 +87,9 @@ export function connectCloud(config: { url: string; key: string }) {
           const { data, error } = await client.auth.exchangeCodeForSession(code)
           if (error || !data.session)
             throw Error(
-              google ? googleError : 'This sign-in link is no longer valid. Please sign in again.',
+              google
+                ? googleError
+                : 'Please sign in again. If you opened your confirmation email on another device, sign in with your email and password.',
             )
           return null
         }
@@ -127,7 +129,14 @@ export function connectCloud(config: { url: string; key: string }) {
       window.dispatchEvent(new Event('signedout'))
     }
   })
-  async function library(user: User): Promise<Library> {
+  async function library(user: User): Promise<Library | { verifyEmail: string }> {
+    // The same check is enforced on the server for every table and original.
+    const ready = await client.rpc('healthfile_email_ready')
+    if (ready.error) throw Error('Could not check your account. Please reload and try again.')
+    if (ready.data !== true) {
+      await client.auth.signOut({ scope: 'local' })
+      return { verifyEmail: user.email || '' }
+    }
     async function getRecords() {
       const records: Doc[] = []
       const size = 100
@@ -408,8 +417,9 @@ export function connectCloud(config: { url: string; key: string }) {
         }
         throw Error('Could not change the password. Try again or request a new reset link.')
       }
+      const result = await recovery.rpc('healthfile_finish_verification')
       await closeRecovery()
-      return { expired: false }
+      return { expired: false, incomplete: result.error != null || result.data !== true }
     }
     if (path === 'me') {
       const {

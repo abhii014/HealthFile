@@ -11,6 +11,7 @@ assert.equal(response.status, 200, 'Supabase Auth did not accept the project con
 const settings = await response.json()
 console.log('Google sign-in enabled:', settings.external?.google === true)
 assert.equal(settings.external?.email, true)
+assert.equal(settings.mailer_autoconfirm, false, 'Enable Confirm email before opening registration')
 console.log(
   'Auth available, email sign-in enabled. Email confirmation required:',
   !settings.mailer_autoconfirm,

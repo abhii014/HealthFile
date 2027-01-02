@@ -6,15 +6,15 @@ HealthFile is a test website for organizing fictional prescriptions and reports.
 
 ## Hosted trial on Vercel
 
-Choose **Create a cloud account**, enter a display name, email and unique test password, then select **Create account**. With direct signup enabled, your archive opens immediately. After signing out, use the same email and password to sign in. Vercel serves the website and OCR worker. The browser contacts Supabase directly for sign-in, record details and private files.
+Choose **Create a cloud account**, enter a display name, an email you control and a unique test password, then select **Create account**. Open the newest confirmation link in your inbox. Return to HealthFile and sign in if needed. This check happens once for new email accounts. Google sign-in verifies the address through Google.
 
 The deployment is managed through [the HealthFile Vercel project](https://vercel.com/hazrd1/healthfile). GitHub pushes do not automatically publish changes.
 
 - Use Node.js 24 and pnpm. Run `pnpm run build:hosted` followed by `pnpm run test:hosted` to test the static output against simulated responses. The test rejects requests to the local API.
 - Vercel runs the hosted build with production variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. Both are public browser configuration. Never substitute a secret or service-role key. If the project changes, also update the exact Supabase origin in the content security policy in `vercel.json`.
 - For a release, use the linked project. Check `vercel deploy --prod --dry --json` against the frontend allowlist in `.vercelignore`. Only then run `vercel deploy --prod`. Do not upload the working directory, environment files, local database or test results separately.
-- To enable direct signup for this test project, open [Supabase sign-in settings](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/providers), allow new signups, disable **Confirm email** and save. Run `pnpm run check:cloud` and check for `Email confirmation required: false`. Both hosted and local cloud builds use this setting.
-- Direct signup lets anyone with the link register an unused address without proving ownership. Use only sample records. Before any real use, verify email ownership, review accounts created during the trial and configure [allowed redirect URLs](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/url-configuration).
+- Keep **Confirm email** enabled in [Supabase sign-in settings](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/providers). Run `pnpm run check:cloud` and check for `Email confirmation required: true`. Both hosted and local cloud builds use this setting.
+- Enable confirmation before applying the one-time trial-account migration. Deploy the scanner and web build after the migration. Keep [allowed redirect URLs](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/url-configuration) limited to trusted origins.
 
 ## Google sign-in
 
@@ -31,11 +31,11 @@ Use the deployed URL for this test. A local cloud launch requires its own allowe
 
 Choose **Forgot password?** on the cloud sign-in page, enter the email on the HealthFile account and select **Send reset link**. Open the newest link in that mailbox and enter a new HealthFile password twice. Sign in again after the change. Never share the link. A used or expired link requires a new request. Local SQLite accounts do not use Supabase email.
 
-Signup confirmation remains off for the trial. Use an address you control. Someone who owns the mailbox can reset the associated HealthFile password even if somebody else registered that address. Use fictional records only.
+Older auto-confirmed accounts without a matching verified Google address must complete a one-time check. Choose **Send verification link** when prompted, open the password reset email, set a new password in that tab, then sign in again. No email goes out until you ask. While pending, database policies block records, family profiles, emergency cards, reminders and original files. The scanner checks the same rule. Old sessions stay blocked after completion. Set up reminders again on your newly signed-in device if needed. Use fictional records only.
 
 The production Site URL is `https://gethealthfile.vercel.app`. The default Supabase reset link returns there. The reset screen uses a separate in-memory Supabase client, clears the callback from the address bar and does not load the archive. Refreshing during recovery requires a new link.
 
-The [built-in Supabase sender](https://supabase.com/docs/guides/auth/auth-smtp) is restricted to team addresses and a shared limit of two messages per hour. To deliver resets to ordinary users, configure a dedicated sender in [HealthFile SMTP settings](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/smtp). Keep its credentials in the dashboard. Disable email link tracking and test with a fictional account at an inbox you control.
+Supabase uses Brevo for confirmations and password resets. Keep the credentials in [HealthFile SMTP settings](https://supabase.com/dashboard/project/kbbygsokcqmsltfrasyc/auth/smtp). Disable email link tracking and test with a fictional account at an inbox you control.
 
 ## Emergency Health Card
 
@@ -114,7 +114,7 @@ Cloud sign-in is independent of the local demo. Supabase stores the account disp
 
 Your cloud account is waiting for verification. Open the newest Supabase signup email in your original inbox or spam folder and follow its confirmation link. Return to the original tab to sign in with your HealthFile password. Do not share confirmation links or passwords.
 
-The [built-in Supabase sender](https://supabase.com/docs/guides/auth/rate-limits) allows two messages per hour across the project. Changing addresses uses the same quota. If you hit the email limit, you can still confirm an existing link and sign in. If the link is missing, allow an hour after the last send before requesting one new confirmation for the original team email. The shorter countdown on the resend button only spaces out clicks.
+If you hit an [email rate limit](https://supabase.com/docs/guides/auth/rate-limits), check your spam folder for the newest email before requesting another link. The countdown on the resend button only spaces out clicks.
 
 ### Connecting another checkout
 

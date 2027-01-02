@@ -4,8 +4,8 @@ project_id = "healthfile"
 site_url = "https://gethealthfile.vercel.app"
 
 [auth.email]
-# Test accounts can sign up directly. Recovery emails are requested on demand.
-enable_confirmations = false
+# Supabase confirms new email signups through the existing hosted SMTP sender.
+enable_confirmations = true
 
 [functions.scan-document]
 verify_jwt = true

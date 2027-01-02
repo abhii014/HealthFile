@@ -3,8 +3,10 @@ import { ArrowLeft, MailCheck } from 'lucide-react'
 import { api, errorText, type Recovery } from './api'
 import { Logo } from './ui'
 
-export type PasswordScreen = Recovery | { status: 'request'; email: string }
+export type PasswordScreen = Recovery | { status: 'request' | 'verify'; email: string }
 const titles = {
+  verify: 'Verify your email',
+  incomplete: 'Password changed. Verification incomplete.',
   request: 'Forgot your password?',
   sent: 'Check your email',
   expired: 'This link is no longer valid',
@@ -31,14 +33,14 @@ export function PasswordReset({
     const data = new FormData(event.currentTarget)
     setBusy(true)
     try {
-      if (step === 'request') {
+      if (step === 'request' || step === 'verify') {
         await api('forgot-password', 'POST', { email: email.trim() })
         setStep('sent')
       } else if (step === 'reset') {
         if (data.get('password') !== data.get('repeat'))
           throw Error('Your passwords do not match. Please re-enter them.')
         const result = await api('reset-password', 'POST', { password: data.get('password') })
-        setStep(result.expired ? 'expired' : 'done')
+        setStep(result.expired ? 'expired' : result.incomplete ? 'incomplete' : 'done')
       } else if (step === 'done') {
         back(email)
       } else setStep('request')
@@ -54,6 +56,21 @@ export function PasswordReset({
         <Logo />
         <h2>{titles[step]}</h2>
         <form key={step} className="pad authform" onSubmit={submit}>
+          {step === 'verify' && (
+            <>
+              <p className="tip">
+                This account was created before email checks began. To unlock your records, use the link
+                we send to <b>{email}</b> and choose a new HealthFile password.
+              </p>
+              <p className="hint">This is a one-time check. Your records will stay in your account.</p>
+            </>
+          )}
+          {step === 'incomplete' && (
+            <p className="tip" role="alert">
+              Try signing in with your new password. If you’re still asked to verify, request a fresh
+              link and finish the check in the same tab.
+            </p>
+          )}
           {step === 'request' && (
             <>
               <p className="tip">
@@ -141,6 +158,8 @@ export function PasswordReset({
             {busy
               ? 'Please wait…'
               : {
+                  verify: 'Send verification link',
+                  incomplete: 'Request a new link',
                   request: 'Send reset link',
                   sent: 'Use another email',
                   expired: 'Request a new link',

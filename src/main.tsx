@@ -241,7 +241,12 @@ function App() {
       .then((data) =>
         !cloudMode && !data && !localStorage.getItem('hf.seen') ? api('demo', 'POST') : data,
       )
-      .then(enter)
+      .then((data) => {
+        if (data?.verifyEmail !== undefined) {
+          enter(null)
+          setRecovery({ status: 'verify', email: data.verifyEmail })
+        } else enter(data)
+      })
       .catch((e) => {
         setLoaded(true)
         setError(errorText(e))
@@ -316,6 +321,11 @@ function App() {
     void act(async () => {
       setConfirmation(null)
       const result = await api(panel === 'signup' ? 'register' : 'login', 'POST', data)
+      if (result.verifyEmail !== undefined) {
+        enter(null)
+        setRecovery({ status: 'verify', email: result.verifyEmail })
+        return
+      }
       if (result.confirmation) {
         open('signin')
         setEmail(String(data.email).trim())
@@ -403,9 +413,9 @@ function App() {
             Check your email
           </strong>
           {confirmation === 'resent' ? 'A new link was requested. ' : ''}
-          Open the newest confirmation email for <b>{email}</b> and select <b>Confirm your email</b>.
+          Open the newest email for <b>{email}</b> and follow the confirmation link.
           Check spam if needed.
-          <p>Then return here and sign in.</p>
+          <p>If the link opens on another device, return here and sign in.</p>
         </section>
       )}
       {panel === 'signup' && (
@@ -449,7 +459,7 @@ function App() {
         <p className="hint">
           {cloudMode
             ? panel === 'signup'
-              ? 'Choose a unique test password. Use this email and password to sign in again.'
+              ? 'We’ll email you a one-time confirmation link. Confirm your email before signing in.'
               : 'Use your HealthFile email and password.'
             : 'Local test accounts only. Use a fictional email and a unique test password. There is no password recovery.'}
         </p>

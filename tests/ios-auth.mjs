@@ -79,6 +79,7 @@ async function openPhone(device) {
         })
       }
       if (pathname === '/auth/v1/user') return send(user)
+      if (pathname === '/rest/v1/rpc/healthfile_email_ready') return send(true)
       if (pathname === '/auth/v1/logout') return send({})
       if (['/rest/v1/healthfile_records', '/rest/v1/healthfile_members'].includes(pathname))
         return send([])
